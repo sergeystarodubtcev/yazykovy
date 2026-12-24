@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Управление деревом · Языковы</title>
+<link rel="stylesheet" href="./admin.css">
+<script type="module" src="./admin.mjs"></script>
+</head>
+<body>
+<div class="shell">
+<header>
+ <a class="brand" href="./" target="_blank" rel="noopener">
+  <svg aria-hidden="true" viewBox="0 0 68 78">
+   <ellipse cx="34" cy="37" rx="25.5" ry="31" fill="none" stroke="#af894d"/>
+   <ellipse cx="34" cy="37" rx="22.5" ry="28" fill="#193e36"/>
+   <path d="M34 1l4 5-4 5-4-5Z M34 63l4 5-4 5-4-5Z" fill="#aa7741"/>
+   <text x="34" y="49" text-anchor="middle" font-family="Georgia" font-size="36" fill="#f8ebcf">Я</text>
+   <path d="M23 69Q2 58 4 34m6 28-6-4m3-4-5-5m5-7-5-3M45 69q21-11 19-35m-6 28 6-4m-3-4 5-5m-5-7 5-3" stroke="currentColor" fill="none"/>
+  </svg>
+  <span>Языковы<small>Управление деревом</small></span>
+ </a>
+ <svg class="vine" aria-hidden="true" viewBox="0 0 248 52">
+  <defs>
+   <g id="petal"><path d="M0 0Q12-16 31-4Q16 7 0 0Z" fill="#e1e4ce" stroke="#46664c"/><path d="M0 0Q16-5 31-4M7-2l5-5m2 4 5-5m-7 5 5 4" stroke="#7d885d" fill="none"/></g>
+   <g id="twig">
+    <path d="M116 26Q74 37 25 21" fill="none" stroke="#8c733f" stroke-width="1.6"/>
+    <use href="#petal" transform="translate(36 24) rotate(203)"/>
+    <use href="#petal" transform="translate(57 29) rotate(221)"/>
+    <use href="#petal" transform="translate(66 29) rotate(167)"/>
+    <use href="#petal" transform="translate(81 30) rotate(232)"/>
+    <use href="#petal" transform="translate(91 30) rotate(159)"/>
+    <use href="#petal" transform="translate(106 29) rotate(219)"/>
+    <g fill="#ae7131"><circle cx="34" cy="34" r="3"/><circle cx="28" cy="31" r="2"/><circle cx="82" cy="18" r="3"/><circle cx="79" cy="12" r="2"/></g>
+   </g>
+  </defs>
+  <use href="#twig"/><use href="#twig" transform="translate(248 0) scale(-1 1)"/>
+  <path d="M124 17l6 9-6 9-6-9Z" fill="#ae7131"/>
+ </svg>
+ <nav><button id="backup" disabled>Скачать JSON</button><button id="upload" class="outline" disabled>↑ Импорт .atdb</button></nav>
+</header>
+<div id="status" role="status">Открываем семейный архив…</div>
+<button id="retry" hidden class="outline">Открыть заново</button>
+<main id="workspace" hidden>
+ <aside>
+  <div class="row"><h2>Родственники</h2><button class="outline" id="create">＋ Добавить</button></div>
+  <input id="search" type="search" placeholder="Поиск по ФИО, месту или номеру" aria-label="Найти родственника">
+  <div class="row tiny"><span id="amount" role="status"></span><button id="toggle">Показать список</button></div>
+  <div id="results" class="list"></div>
+ </aside>
+ <article>
+  <div class="row">
+   <small id="identity"></small>
+   <a id="visit" target="_blank" rel="noopener">Открыть в дереве ↗</a>
+  </div>
+  <h1 id="heading"></h1>
+  <form id="edit" autocomplete="off">
+   <div class="fields">
+    <label>Фамилия<input id="f"></label><label>Имя<input id="n"></label>
+    <label>Отчество<input id="t"></label><label>Девичья фамилия<input id="m"></label>
+    <label>Пол<select id="g"><option value="">Не указан</option><option value="1">Мужской</option><option value="2">Женский</option></select></label>
+    <label>Век рождения<select id="c"><option value="">Неизвестен</option></select></label>
+    <label>Место рождения<input id="l"></label><label>Занятие<input id="j"></label>
+   </div>
+   <section><div class="row"><h3>Родители</h3><button type="button" id="addP">＋ Выбрать родителя</button></div><div class="relations" id="parents"></div></section>
+   <section><div class="row"><h3>Супруги</h3><button type="button" id="addS">＋ Выбрать супруга</button></div><div class="relations" id="spouses"></div></section>
+   <section id="kids"><h3>Дети</h3><div id="children" class="relations"></div></section>
+   <p role="alert" id="error"></p>
+   <div class="actions"><button type="button" id="undo">Отменить правки</button><button id="save" class="primary">Сохранить</button></div>
+  </form>
+ </article>
+</main>
+<footer><span id="connection"></span><a href="./" target="_blank" rel="noopener">К началу древа ↗</a></footer>
+</div>
+
+<dialog id="picker" aria-labelledby="pickTitle">
+ <div class="row"><h2 id="pickTitle"></h2><button data-close aria-label="Закрыть">✕</button></div>
+ <input type="search" id="pickSearch" aria-label="Найти по имени" placeholder="Фамилия, имя, отчество или номер" autofocus>
+ <div id="matches" class="list"></div>
+</dialog>
+<dialog id="confirm" aria-labelledby="task">
+ <small>Семейный архив</small><h2 id="task"></h2>
+ <div id="drop" hidden><label>Выберите файл .atdb или перетащите его сюда<input type="file" id="file" accept=".atdb"></label></div>
+ <div id="summary"></div>
+ <div id="auth" hidden>
+  <label>Токен GitHub<input type="password" id="token" autocomplete="off" spellcheck="false" autocapitalize="off"></label>
+  <p>Подойдёт fine-grained токен с правом Contents → Read and write только для репозитория yazykovy. Без токена используйте «Управление деревом» из папки проекта.</p>
+ </div>
+ <div id="notice" role="alert"></div>
+ <div class="actions"><button id="cancel" data-close>Отмена</button><button id="proceed" class="primary">Опубликовать</button></div>
+</dialog>
+<noscript>Для работы с архивом включите JavaScript.</noscript>
+</body></html>

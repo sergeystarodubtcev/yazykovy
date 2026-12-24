@@ -1,0 +1,12 @@
+*.atdb*
+*.sqlite*
+*.db
+*.docx
+*.bak
+*.log
+.env*
+*.key
+node_modules/
+.local/
+.DS_Store
+Thumbs.db

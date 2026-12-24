@@ -70,8 +70,18 @@ dialog h2{margin:6px 0}
 dialog .list{max-height:min(53vh,460px)}
 #summary{margin-top:15px}
 #summary p+p{margin-top:8px}
-#auth{padding-top:16px;border-top:1px solid var(--rule);margin-top:18px}
-#auth p{font-size:13px;color:var(--muted);margin-top:9px}
+.locked header{display:flex;justify-content:center}
+.locked .vine,.locked footer{display:none}
+#login{width:min(426px,100%);margin:clamp(25px,9vh,100px) auto;background:#fffaf0;border:1px solid var(--rule);outline:1px solid #d5bf92;outline-offset:-7px;text-align:center;padding:clamp(25px,5vw,45px);box-shadow:0 12px 40px #49310a0a}
+#login svg{display:block;width:min(192px,86%);margin:0 auto 15px}
+#login label{display:block;text-align:left}
+#login h1{font-size:clamp(26px,5vw,34px);margin:8px 0 25px}
+#login button{width:100%;margin:20px auto 16px}
+#loginError:not(:empty){margin-top:14px;color:#923923;text-align:left;font-size:14px}
+#login a{font-size:14px}
+#password{letter-spacing:.1em}
+#password::-ms-reveal{display:none}
+#logout{color:var(--red)}
 #drop{border:1px dashed var(--gold);padding:20px 12px;text-align:center;margin-top:14px}
 #drop.over{background:#e1e9d8}
 @media(max-width:980px){
@@ -107,7 +117,7 @@ dialog .list{max-height:min(53vh,460px)}
  header{display:grid;grid-template-columns:1fr auto}
  .vine{display:block;width:clamp(66px,24vw,123px)}
  .brand{gap:8px}
- nav{grid-column:1/-1;justify-content:space-between;border-top:1px solid var(--rule);padding-top:9px}
+ nav{grid-column:1/-1;justify-content:space-between;border-top:1px solid var(--rule);padding-top:9px;flex-wrap:wrap;gap:6px}
  nav .outline{padding-block:8px}
  dialog{padding:19px}
  h1{font-size:26px;margin:6px 0 17px}

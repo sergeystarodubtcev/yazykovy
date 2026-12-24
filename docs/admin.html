@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://yazykovy-archive.afloatgeranium256.chatgpt.site; img-src 'self' data:; script-src 'self'; style-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Управление деревом · Языковы</title>
 <link rel="stylesheet" href="./admin.css">
 <script type="module" src="./admin.mjs"></script>
 </head>
-<body>
+<body class="locked">
 <div class="shell">
 <header>
  <a class="brand" href="./" target="_blank" rel="noopener">
@@ -40,10 +40,21 @@
   <use href="#twig"/><use href="#twig" transform="translate(248 0) scale(-1 1)"/>
   <path d="M124 17l6 9-6 9-6-9Z" fill="#ae7131"/>
  </svg>
- <nav><button id="backup" disabled>Скачать JSON</button><button id="upload" class="outline" disabled>↑ Импорт .atdb</button></nav>
+ <nav id="tools" hidden><button id="backup">Скачать JSON</button><button id="upload" class="outline">↑ Импорт .atdb</button><button id="logout">Выйти</button></nav>
 </header>
-<div id="status" role="status">Открываем семейный архив…</div>
-<button id="retry" hidden class="outline">Открыть заново</button>
+<form id="login" autocomplete="off">
+ <svg aria-hidden="true" viewBox="0 0 248 52">
+  <use href="#twig"/><use href="#twig" transform="translate(248 0) scale(-1 1)"/>
+  <path d="M124 17l6 9-6 9-6-9Z" fill="#ae7131"/>
+ </svg>
+ <small>Семейный архив</small>
+ <h1>Вход в редактор</h1>
+ <label>Пароль<input type="password" id="password" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" required autofocus></label>
+ <p id="loginError" role="alert"></p>
+ <button class="primary" id="enter">Войти</button>
+ <a href="./">Вернуться к дереву</a>
+</form>
+<div id="status" role="status"></div>
 <main id="workspace" hidden>
  <aside>
   <div class="row"><h2>Родственники</h2><button class="outline" id="create">＋ Добавить</button></div>
@@ -73,7 +84,7 @@
   </form>
  </article>
 </main>
-<footer><span id="connection"></span><a href="./" target="_blank" rel="noopener">К началу древа ↗</a></footer>
+<footer><span>Семейный архив Языковых</span><a href="./" target="_blank" rel="noopener">К началу древа ↗</a></footer>
 </div>
 
 <dialog id="picker" aria-labelledby="pickTitle">
@@ -85,10 +96,6 @@
  <small>Семейный архив</small><h2 id="task"></h2>
  <div id="drop" hidden><label>Выберите файл .atdb или перетащите его сюда<input type="file" id="file" accept=".atdb"></label></div>
  <div id="summary"></div>
- <div id="auth" hidden>
-  <label>Токен GitHub<input type="password" id="token" autocomplete="off" spellcheck="false" autocapitalize="off"></label>
-  <p>Подойдёт fine-grained токен с правом Contents → Read and write только для репозитория yazykovy. Без токена используйте «Управление деревом» из папки проекта.</p>
- </div>
  <div id="notice" role="alert"></div>
  <div class="actions"><button id="cancel" data-close>Отмена</button><button id="proceed" class="primary">Опубликовать</button></div>
 </dialog>

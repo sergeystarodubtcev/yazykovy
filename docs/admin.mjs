@@ -1,4 +1,4 @@
-import {openArchive,publish,local} from './transport.mjs';
+import {openArchive,publish} from './transport.mjs';
 import {materialize,editPerson,mergeImport} from './family.mjs';
 
 const $=id=>document.getElementById(id);
@@ -11,12 +11,18 @@ $('g').required=true;
 $('g').options[0].text='Выберите';
 $('g').options[0].disabled=true;
 for(const key of fields)if($(key).tagName==='INPUT')$(key).maxLength=500;
-$('connection').textContent=local?'Локальное управление · Языковы':'Управление через GitHub · Языковы';
+let password='';
 const count=n=>n.toLocaleString('ru-RU');
 const join=bits=>bits.filter(Boolean).join(' ');
 const name=p=>join([p.f||p.m,p.n,p.t])||'Имя не указано';
 const norm=v=>v.trim().toLowerCase().replaceAll('ё','е');
-const message=e=>String(e?.message||'Произошла ошибка. Повторите попытку.').replace(/github_pat_[A-Za-z0-9_]+|gh[pousr]_[A-Za-z0-9_]+/gi,'•••');
+function message(e,secret=password){
+ const text=String(e?.message||'Произошла ошибка. Повторите попытку.');
+ if(secret&&[secret,JSON.stringify(secret).slice(1,-1),encodeURIComponent(secret)].some(s=>text.includes(s))){
+  return 'Не удалось выполнить запрос. Проверьте пароль и повторите попытку.';
+ }
+ return text;
+}
 const sorted=a=>[...a].sort((a,b)=>a-b);
 const narrow=matchMedia('(max-width:780px)');
 let archive, table=new Map(), people=[], active, original, links, pickType, staged, busy=false;
@@ -169,7 +175,7 @@ $('backup').onclick=()=>{
 
 function lock(value){
  busy=value;
- $('file').disabled=$('proceed').disabled=$('token').disabled=$('cancel').disabled=value;
+ $('file').disabled=$('proceed').disabled=$('cancel').disabled=value;
  modal.setAttribute('aria-busy',String(value));
 }
 function detail(...texts){$('summary').replaceChildren(...texts.map(s=>node('p',s)))}
@@ -179,15 +185,14 @@ function openModal(title,mode){
  $('notice').textContent='';
  $('file').value='';
  $('task').textContent=title;
- $('proceed').textContent=mode==='load'?'Подключиться':'Опубликовать';
+ $('proceed').textContent='Опубликовать';
  $('drop').hidden=mode!=='upload';
- $('auth').hidden=local||mode==='upload';
  $('proceed').hidden=mode==='upload';
  detail();
  modal.showModal();
 }
 modal.oncancel=e=>{if(busy)e.preventDefault()};
-modal.onclose=()=>{staged=null;$('token').value='';$('file').value=''};
+modal.onclose=()=>{staged=null;$('file').value=''};
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>b.closest('dialog').close();
 form.onsubmit=e=>{
  e.preventDefault();
@@ -210,7 +215,7 @@ $('upload').onclick=()=>{
 };
 async function readFile(file){
  if(!file||busy)return;
- staged=null;$('notice').textContent='';$('auth').hidden=$('proceed').hidden=true;
+ staged=null;$('notice').textContent='';$('proceed').hidden=true;
  lock(true);detail('Проверяем файл…');
  try{
   if(!/\.atdb$/i.test(file.name))throw new Error('Выберите файл с расширением .atdb');
@@ -221,7 +226,7 @@ async function readFile(file){
     'Сохранено записей, которых нет в файле, — '+count(retained)+'.',
     added||updated?'Ручные правки останутся в дереве. Публикация изменит общий архив.':'Изменений нет.');
   if(added||updated){
-   staged={next,id:active};$('proceed').hidden=false;$('auth').hidden=local;
+   staged={next,id:active};$('proceed').hidden=false;
   }
  }catch(err){detail();$('notice').textContent=message(err)}
  finally{lock(false);$('file').value=''}
@@ -234,48 +239,58 @@ for(const type of ['dragover','drop'])window.addEventListener(type,event=>{
 drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
 drop.ondragleave=()=>drop.classList.remove('over');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');readFile(e.dataTransfer.files[0])};
-async function load(token){
- const a=await openArchive(token);
- setArchive(a);
- $('backup').disabled=$('upload').disabled=false;
- $('workspace').hidden=false;
- $('retry').hidden=true;status('');show(pickId(),true);
-}
 $('proceed').onclick=async()=>{
- if(busy)return;
- const token=local?undefined:$('token').value.trim();
- if(!local&&!token){
-  $('notice').textContent='Укажите токен доступа.';$('token').focus();return;
- }
+ if(busy||!password||!staged)return;
  const mode=modal.dataset.mode;
  const normal=$('proceed').textContent;
- $('proceed').textContent=mode==='load'?'Подключаемся…':'Публикуем…';
+ $('proceed').textContent='Публикуем…';
  $('notice').textContent='';lock(true);
  try{
-  if(mode==='load')await load(token);
-  else{
-   const {next,id}=staged;
-   await publish(next,token);
-   setArchive(next);
-   $('search').value='';
-   show(id,mode==='upload');
-   status('Изменения опубликованы. На сайте они появятся после обновления GitHub Pages.');
-   $('status').scrollIntoView({block:'nearest'});
-  }
+  const {next,id}=staged;
+  await publish(next,password);
+  setArchive(next);
+  $('search').value='';
+  show(id,mode==='upload');
+  status('Изменения опубликованы.');
   modal.close();
+  $('status').scrollIntoView({block:'nearest'});
  }catch(err){$('notice').textContent=message(err)}
  finally{lock(false);$('proceed').textContent=normal}
 };
-$('token').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('proceed').click()}};
-async function start(){
- $('retry').disabled=true;
- try{await load()}
- catch(err){
-  status('Не удалось открыть архив. '+message(err),true);
-  $('retry').hidden=false;
-  $('retry').textContent=local?'Повторить':'Подключиться к GitHub';
+const login=$('login'), field=$('password'), enter=$('enter');
+login.onsubmit=async event=>{
+ event.preventDefault();
+ if(enter.disabled||!field.value)return;
+ const candidate=field.value;
+ field.value='';
+ enter.disabled=field.disabled=true;
+ enter.textContent='Проверяем пароль…';
+ $('loginError').textContent='';
+ try{
+  const a=await openArchive(candidate);
+  setArchive(a);
+  show(pickId(),true);
+  password=candidate;
+  login.hidden=true;
+  document.body.classList.remove('locked');
+  $('tools').hidden=$('workspace').hidden=false;
+ }catch(err){
+  $('loginError').textContent=message(err,candidate);
+ }finally{
+  enter.disabled=field.disabled=false;
+  enter.textContent='Войти';
+  if(!login.hidden)field.focus();
  }
- finally{$('retry').disabled=false}
+};
+function clearAccess(){
+ password='';field.value='';
+ $('tools').hidden=$('workspace').hidden=true;
 }
-$('retry').onclick=()=>local?start():openModal('Подключение к архиву','load');
-start();
+$('logout').onclick=()=>{
+ if(busy||!discard())return;
+ original=null;
+ clearAccess();
+ location.reload();
+};
+window.addEventListener('pagehide',clearAccess);
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});

@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self' https://yazykovy-archive.afloatgeranium256.chatgpt.site; base-uri 'none'; form-action 'none'">
 <title>Языковы · Родословная</title>
 <style>
 :root{--ink:#193e36;--muted:#626954;--russet:#974629;--brass:#a9793d;--paper:#f6f1e5;--thin:#cfc5ac;--pale:#e4dbc5;--sand:#ece4d1;--leaves:#4a7058;--serif:Georgia,"Times New Roman",serif;--sans:"Segoe UI",Arial,sans-serif}
@@ -402,9 +402,19 @@ const Q = selector => document.querySelector(selector);
 const main=Q('#content'),dialog=Q('#search'),term=Q('#term'),hits=Q('#results');
 
 try {
-  const response=await fetch('./archive.json',{cache:'no-store'});
-  if(!response.ok) throw new Error('Не удалось получить семейный архив.');
-  const archive=await response.json();
+  let archive;
+  try {
+   const {fetchArchive}=await import('./transport.mjs');
+   archive=await fetchArchive();
+  } catch {
+   const response=await fetch('./archive.json',{cache:'no-store'});
+   if(!response.ok)throw new Error('Не удалось получить семейный архив.');
+   archive=await response.json();
+   const note=document.createElement('p');
+   note.className='status';
+   note.textContent='Показана резервная копия. Последние изменения могут быть недоступны.';
+   main.before(note);
+  }
   const people=materialize(archive);
   start(people);
 } catch(error) {

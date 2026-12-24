@@ -18,7 +18,7 @@
 
 Владелец репозитория может сменить пароль без изменения кода.
 
-1. В [Settings → Secrets and variables → Actions](https://github.com/sergeystarodubtcev/yazykovy/settings/secrets/actions) измените секрет `ADMIN_PASSWORD`. Используйте уникальный пароль длиной от 10 до 256 символов.
+1. В [Settings → Secrets and variables → Actions](https://github.com/sergeystarodubtcev/yazykovy/settings/secrets/actions) измените секрет `ADMIN_PASSWORD`. Используйте уникальный пароль длиной от 4 до 256 символов.
 2. Откройте [Пароль семейного архива](https://github.com/sergeystarodubtcev/yazykovy/actions/workflows/password.yml). Выберите **Run workflow** для ветки `main` и дождитесь зелёной отметки.
 3. Войдите в редактор с новым паролем. Предыдущий пароль больше не позволит публиковать изменения.
 

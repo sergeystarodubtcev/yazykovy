@@ -18,7 +18,7 @@ async function authenticate(bucket,input,ip){
  const status=old&&old.expires>until?old:{expires:until+300000,count:0};
  if(status.count>=10)return 429;
  const pass=await entry.json();
- if(typeof input==='string'&&input.length>=10&&input.length<=256){
+ if(typeof input==='string'&&input.length>=4&&input.length<=256){
   const k=await crypto.subtle.importKey('raw',enc.encode(input),'PBKDF2',false,['deriveBits']);
   const digest=hex(await crypto.subtle.deriveBits({name:'PBKDF2',salt:enc.encode(pass.salt),iterations:100000,hash:'SHA-256'},k,256));
   if(equal(digest,pass.digest)){

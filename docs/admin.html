@@ -10,6 +10,7 @@
 <title>Управление деревом · Языковы</title>
 <link rel="stylesheet" href="./admin.css">
 <link rel="stylesheet" href="./rich.css">
+<link rel="stylesheet" href="./admin-requests.css">
 <script type="module" src="./admin.mjs"></script>
 </head>
 <body class="locked">
@@ -188,12 +189,50 @@
    <input id="imageFile" type="file" accept="image/*" hidden>
    <p role="status" id="progress"></p>
    <p role="alert" id="error"></p>
-   <div class="actions form-actions"><span class="tiny" id="pending" role="status"></span><button type="button" id="undo">Отменить правки</button><button id="save" class="primary">Сохранить</button></div>
   </form>
  </article>
 </main>
 <footer><span>Семейный архив Языковых</span><a href="./" target="_blank" rel="noopener">К началу древа ↗</a></footer>
 </div>
+
+<div class="actions form-actions" id="editorBar" hidden>
+ <span class="tiny" id="pending" role="status"></span>
+ <button type="button" id="undo" aria-label="Отменить правки">Отменить<span> правки</span></button>
+ <button type="submit" form="edit" id="save" class="primary">Сохранить</button>
+ <button type="button" id="openRequests" aria-haspopup="dialog" aria-controls="requestPanel" title="Заявки для чата о родословной">
+  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+   <path d="M6.3 3.5h11.4c2.4 0 3.8 1.4 3.8 3.8v7c0 2.4-1.4 3.8-3.8 3.8h-6.8l-5.7 3.3v-3.5a3.7 3.7 0 0 1-2.7-3.6v-7c0-2.4 1.4-3.8 3.8-3.8Z"/>
+   <path d="M7 9h10M7 12.7h6"/>
+  </svg>
+  ChatGPT
+ </button>
+</div>
+<dialog id="requestPanel" aria-labelledby="requestHeading" aria-describedby="requestGuide">
+ <div class="request-top">
+  <small>ChatGPT · Родословная</small>
+  <button type="button" id="closeRequests" aria-label="Закрыть окно заявок">✕</button>
+ </div>
+ <h2 id="requestHeading">Что подправить на сайте?</h2>
+ <p id="requestGuide">Заявка попадёт в очередь для чата о родословной. Изменения на сайте не применяются автоматически. Не указывайте пароли.</p>
+ <form id="requestForm" autocomplete="off">
+  <textarea id="requestText" aria-label="Текст заявки" aria-describedby="requestCount" placeholder="Например, добавь поиск по деревням" rows="4" maxlength="3000" required></textarea>
+  <div class="request-options">
+   <label id="requestContext"><input id="requestAttach" type="checkbox"><span id="requestContextLabel">Приложить ссылку на карточку</span></label>
+   <span id="requestCount" class="tiny">0 / 3000</span>
+  </div>
+  <p id="requestNotice" role="status"></p>
+  <button class="primary" id="requestSubmit" disabled>Отправить заявку</button>
+ </form>
+ <p class="request-tip">Когда будете готовы, напишите <strong>«Забери заявки»</strong> в чате о родословной.</p>
+ <div id="requestHistory" hidden>
+  <div class="row">
+   <h3>Последние заявки</h3>
+   <button id="refreshRequests" type="button">Проверить статус</button>
+  </div>
+  <p id="requestCheck" role="status"></p>
+  <ul id="requestList" aria-live="polite"></ul>
+ </div>
+</dialog>
 
 <dialog id="picker" aria-labelledby="pickTitle">
  <div class="row"><h2 id="pickTitle"></h2><button data-close aria-label="Закрыть">✕</button></div>

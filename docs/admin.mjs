@@ -1,6 +1,7 @@
 import {openArchive,publish,importAtdb} from './transport.mjs';
 import {materialize,editPerson,branches} from './family.mjs';
 import {clearPhotos} from './rich.mjs';
+import {setupRequests} from './admin-requests.mjs';
 import {node,button,visibilityKeys,visibilityView,contentView,preview} from './admin-content.mjs';
 
 const $=id=>document.getElementById(id);
@@ -22,6 +23,7 @@ $('g').options[0].text='Выберите';
 $('g').options[0].disabled=true;
 for(const key of fields)if($(key).tagName==='INPUT')$(key).maxLength=500;
 let password='';
+const requests=setupRequests(()=>password,message);
 const count=n=>n.toLocaleString('ru-RU');
 const join=bits=>bits.filter(Boolean).join(' ');
 const name=p=>join([p.f||p.m,p.n,p.t])||'Имя не указано';
@@ -349,7 +351,7 @@ function discard(){
  return !dirty()||window.confirm('Покинуть запись без сохранения изменений?');
 }
 function go(next,id,replace=false){
- if(modal.open||picker.open||!discard()){locate(true);return false}
+ if(modal.open||picker.open||$('requestPanel').open||!discard()){locate(true);return false}
  status('');show(next,id,replace);
  if(!id&&mode!=='visibility')$(isFamily()?'branchTitle':'f').focus();
  else if(narrow.matches)$('identity').scrollIntoView({block:'start'});
@@ -363,7 +365,7 @@ $('undo').onclick=()=>{if(discard())show(mode,active,true)};
 $('resetVisibility').onclick=()=>{permissions.reset();refresh()};
 window.addEventListener('hashchange',()=>{if(password)go(...fromPath(),true)});
 window.addEventListener('beforeunload',event=>{
- if(dirty()||pending()){event.preventDefault();event.returnValue=true}
+ if(dirty()||pending()||requests.dirty()){event.preventDefault();event.returnValue=true}
 });
 $('backup').onclick=()=>{
  const link=document.createElement('a');
@@ -522,7 +524,7 @@ login.onsubmit=async event=>{
   show(...fromPath(),true);
   login.hidden=true;
   document.body.classList.remove('locked');
-  $('modes').hidden=$('tools').hidden=$('workspace').hidden=false;
+  $('modes').hidden=$('tools').hidden=$('workspace').hidden=$('editorBar').hidden=false;
  }catch(err){
   password='';$('loginError').textContent=message(err,candidate);
  }finally{
@@ -533,11 +535,13 @@ login.onsubmit=async event=>{
 };
 function clearAccess(){
  clearPhotos();
+ requests.clear();
  password='';field.value='';
- $('modes').hidden=$('tools').hidden=$('workspace').hidden=true;
+ $('modes').hidden=$('tools').hidden=$('workspace').hidden=$('editorBar').hidden=true;
 }
 $('logout').onclick=()=>{
  if(busy||!discard())return;
+ if(requests.dirty()&&!window.confirm('Выйти без отправки заявки? Черновик будет удалён.'))return;
  original=null;
  clearAccess();
  location.reload();

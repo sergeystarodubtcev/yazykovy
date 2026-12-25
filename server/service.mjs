@@ -90,6 +90,63 @@ async function reader(bucket){
  const snapshot={bucket,sha:r.etag,photos:referencedPhotos(archive),content:JSON.stringify({sha:r.etag,archive})};
  cached=snapshot;return snapshot;
 }
+// Requests are independent of family-v2, its public projection and its ETag.
+// The editor can submit one message or check a receipt. Only the local
+// owner's client may read the queue and acknowledge specific messages.
+const feedbackActions=new Set(['/api/feedback','/api/feedback-status','/api/feedback-inbox','/api/feedback-receive']);
+const feedbackKey='private/editor-feedback-v1';
+const feedbackId=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x);
+function receipt(item){
+ return {id:item.id,createdAt:item.createdAt,receivedAt:item.receivedAt||null};
+}
+async function feedbackRequest(bucket,path,body){
+ const submit=path==='/api/feedback',status=path==='/api/feedback-status',inbox=path==='/api/feedback-inbox';
+ const allowed=submit?['password','id','text','context']:status?['password','id']:inbox?['key']:['key','ids'];
+ if(Object.keys(body).some(k=>!allowed.includes(k)))return json({},422);
+ if((submit||status)&&!feedbackId(body.id))return json({},422);
+ let text,context,ids;
+ if(submit){
+  text=typeof body.text==='string'?body.text.trim():'';
+  context=body.context===undefined?'':body.context;
+  if(!text||text.length>3000||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text))return json({},422);
+  if(typeof context!=='string'||(context!==''&&!/^#(?:[1-9]\d{0,9}|family-[a-z0-9][a-z0-9_-]{0,299}|visibility)$/.test(context)))return json({},422);
+  if(text.includes(body.password))return json({error:'sensitive'},422);
+ }else if(!inbox&&!status){
+  if(!Array.isArray(body.ids)||!body.ids.length||body.ids.length>50||!body.ids.every(feedbackId))return json({},422);
+  ids=new Set(body.ids);
+ }
+ for(let attempt=0;attempt<6;attempt++){
+  const entry=await bucket.get(feedbackKey);
+  const state=entry?await entry.json():{pending:[],receipts:[]};
+  const {pending,receipts}=state;
+  if(inbox)return json({items:pending.slice(0,10),total:pending.length});
+  const now=new Date().toISOString();
+  let response;
+  if(submit||status){
+   const existing=pending.find(v=>v.id===body.id)||receipts.find(v=>v.id===body.id);
+   if(existing){
+    if(submit&&!existing.receivedAt&&(existing.text!==text||existing.context!==context))return json({},409);
+    return json(receipt(existing));
+   }
+   if(status)return json({},404);
+   if(pending.length>=250)return json({error:'queue-full'},507);
+   const item={id:body.id,text,context,createdAt:now};
+   pending.push(item);
+   response=receipt(item);
+  }else{
+   // Leave messages that arrived since the last read in the queue.
+   const accepted=pending.filter(v=>ids.has(v.id));
+   if(!accepted.length)return json({received:0});
+   state.pending=pending.filter(v=>!ids.has(v.id));
+   // Drop private text and page references once the chat has received them.
+   state.receipts=receipts.concat(accepted.map(v=>({...receipt(v),receivedAt:now}))).slice(-500);
+   response={received:accepted.length};
+  }
+  const onlyIf=entry?{etagMatches:entry.etag}:{etagDoesNotMatch:'*'};
+  if(await bucket.put(feedbackKey,JSON.stringify(state),{onlyIf}))return json(response);
+ }
+ return json({},503);
+}
 async function serve(request,env){
  const path=new URL(request.url).pathname;
  if(path==='/')return Response.redirect(siteOrigin+'/yazykovy/',302);
@@ -106,11 +163,13 @@ async function serve(request,env){
   if(photo)return snapshot.photos.has(photo[1])?photoResponse(bucket,photo[1]):json({},404);
   return new Response(snapshot.content,{headers});
  }
- if(request.method!=='POST'||!['/api/login','/api/save','/api/rotate','/api/sync','/api/sync-load','/api/photos','/api/photo'].includes(path))return json({},404);
+ const feedback=feedbackActions.has(path);
+ if(request.method!=='POST'||!feedback&&!['/api/login','/api/save','/api/rotate','/api/sync','/api/sync-load','/api/photos','/api/photo'].includes(path))return json({},404);
  if(!request.headers.get('content-type')?.includes('application/json'))return json({},415);
- if(Number(request.headers.get('content-length'))>12000000)return json({},413);
+ const maxBody=feedback?24000:12000000;
+ if(Number(request.headers.get('content-length'))>maxBody)return json({},413);
  const text=await request.text();
- if(text.length>12000000)return json({},413);
+ if(text.length>maxBody)return json({},413);
  let body;try{body=JSON.parse(text)}catch{return json({},400)}
  if(!body||typeof body!=='object')return json({},400);
  if(path==='/api/rotate'){
@@ -119,12 +178,13 @@ async function serve(request,env){
   await bucket.put('access',JSON.stringify({salt:body.salt,digest:body.digest}));
   return json({changed:true});
  }
- if(path==='/api/sync'||path==='/api/sync-load'||(body.key&&(path==='/api/photos'||path==='/api/photo'))){
+ if(path==='/api/feedback-inbox'||path==='/api/feedback-receive'||path==='/api/sync'||path==='/api/sync-load'||(body.key&&(path==='/api/photos'||path==='/api/photo'))){
   if(!equal(await hash(body.key||''),env.SYNC_HASH))return json({},403);
  }else{
   const result=await authenticate(bucket,body.password,request.headers.get('cf-connecting-ip')||'family');
   if(result!==200)return json({},result);
  }
+ if(feedback)return feedbackRequest(bucket,path,body);
  if(path==='/api/photos')return storePhotos(bucket,body.images);
  if(path==='/api/photo')return photoResponse(bucket,body.id);
  const rich=await bucket.get(archiveKey);

@@ -33,3 +33,15 @@ export async function save(archive,sha){
  materialize(archive);
  return checkVersion(await request('sync',{key:syncKey(),archive,sha}));
 }
+
+// Private mailbox actions are separate from archive reads and writes.
+export async function pendingRequests(){
+ const result=await request('feedback-inbox',{key:syncKey()});
+ if(!Array.isArray(result?.items)||!Number.isSafeInteger(result.total))throw Error('Не удалось проверить очередь.');
+ return result;
+}
+export async function receiveRequests(ids){
+ const result=await request('feedback-receive',{key:syncKey(),ids});
+ if(!Number.isSafeInteger(result?.received))throw Error('Получение не подтверждено.');
+ return result;
+}

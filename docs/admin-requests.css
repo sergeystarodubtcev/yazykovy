@@ -1,0 +1,86 @@
+/* Панель занимает собственную строку и не накрывает поля редактора. */
+body:not(.locked){
+ display:grid;grid-template: minmax(0,1fr) auto / minmax(0,1fr);
+ min-height:0;height:100vh;height:100dvh;overflow:hidden
+}
+body:not(.locked)>.shell{
+ margin:0;min-height:0;width:100%;overflow-y:auto;
+ padding-inline:max(3.5%,calc((100% - 1280px)/2));scroll-padding-block:12px
+}
+#editorBar{
+ position:static;justify-content:flex-end;margin:0;
+ padding:10px max(22px,env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(3.5%,env(safe-area-inset-left));
+ box-shadow:0 -4px 18px #533a1409
+}
+#editorBar button{min-height:44px}
+#openRequests{
+ display:inline-flex;align-items:center;justify-content:center;gap:8px;
+ border:1px solid #b69a67;border-radius:24px;background:#fffaf0;
+ padding:8px 16px;color:var(--green);font-size:14px;font-weight:600;
+ box-shadow:0 2px 6px #734c1512
+}
+#openRequests svg{color:#875825}
+#openRequests:hover{background:#f1e5c9;border-color:var(--gold)}
+#requestPanel{
+ --gap:18px;
+ position:fixed;inset:auto max(var(--gap),env(safe-area-inset-right)) max(var(--gap),env(safe-area-inset-bottom)) auto;
+ margin:0;padding:22px 24px 24px;
+ width:min(426px,100% - 2 * var(--gap));max-width:none;
+ max-height:calc(100vh - 2 * var(--gap));
+ max-height:calc(100dvh - max(var(--gap),env(safe-area-inset-bottom)) - max(var(--gap),env(safe-area-inset-top)));
+ border-radius:15px;background:linear-gradient(140deg,#fffaf0,transparent 45%),var(--paper);
+ scrollbar-width:thin;scrollbar-color:#bcae8c transparent;font-size:14px
+}
+#requestPanel::backdrop{background:#142c2766}
+.request-top,.request-options,#requestList li{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.request-top{margin:-9px -10px 0 0}
+.request-top small{color:#85582b}
+#closeRequests{width:40px;height:40px;border-radius:50%;font-size:17px}
+#closeRequests:hover{background:#ebe3d1}
+#requestHeading{font-size:clamp(23px,5.5vw,28px);margin:0 0 9px}
+#requestGuide{color:var(--muted);margin-bottom:14px}
+#requestText{background:#fffef8;min-height:88px;max-height:45dvh}
+.request-options{margin:6px 0 10px;min-height:36px;flex-wrap:wrap}
+#requestContext{display:flex;gap:8px;align-items:center;cursor:pointer;min-height:36px;font-size:13px}
+#requestCount{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+#requestSubmit{width:100%;min-height:44px;font-weight:500}
+#requestNotice:not(:empty),#requestCheck:not(:empty){margin:5px 0 10px}
+#requestNotice.success{font-weight:600}
+.request-tip{margin-top:16px;padding:10px 12px;background:#e7e9d9;border-left:2px solid #8f955f}
+#requestHistory{border-top:1px solid var(--rule);margin-top:18px;padding-top:8px}
+#requestHistory .row{gap:4px}
+#requestHistory h3{font-size:19px}
+#refreshRequests{color:var(--red);font-size:13px;min-height:40px}
+#refreshRequests:hover{text-decoration:underline}
+#requestCheck{font-size:13px}
+#requestList{margin:0;padding:0;list-style:none;font-size:13px}
+#requestList li{border-top:1px solid #dfd6bf;padding-top:9px;margin-top:6px;flex-wrap:wrap;color:var(--muted)}
+#requestList li span+span{color:#85582b;font-weight:600}
+#requestList li span.received{color:var(--green)}
+@media(max-width:980px){
+ body:not(.locked)>.shell{padding-inline:2.5%}
+}
+@media(max-width:780px){
+ body:not(.locked)>.shell{padding-inline:4%}
+ #editorBar{
+  gap:6px 12px;
+  padding:8px max(12px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))
+ }
+ #editorBar #pending:not(:empty){flex-basis:100%;text-align:center}
+ #editorBar #pending:empty{display:none}
+ #undo span{display:none}
+ #editorBar #save{flex:1 1 0;min-width:0;padding:6px 8px;font-size:14px}
+ #openRequests{gap:6px;padding-inline:12px}
+}
+@media(max-width:480px){
+ #requestPanel{--gap:9px;padding:16px}
+ #requestText{height:108px}
+ #requestGuide{font-size:13px;margin-bottom:10px}
+ .request-tip{font-size:13px;margin-top:12px}
+ #requestHistory{margin-top:12px}
+}
+@media(max-width:360px){
+ #editorBar{gap:6px}
+ #editorBar :is(#save,#undo,#openRequests){font-size:13px}
+ #openRequests{padding-inline:8px;gap:4px}
+}

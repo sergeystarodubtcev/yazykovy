@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://yazykovy-archive.afloatgeranium256.chatgpt.site; img-src 'self' data:; script-src 'self'; style-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://yazykovy-archive.afloatgeranium256.chatgpt.site; img-src 'self' data: blob: https://yazykovy-archive.afloatgeranium256.chatgpt.site; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Управление деревом · Языковы</title>
 <link rel="stylesheet" href="./admin.css">
+<link rel="stylesheet" href="./rich.css">
 <script type="module" src="./admin.mjs"></script>
 </head>
 <body class="locked">
@@ -40,7 +41,7 @@
   <use href="#twig"/><use href="#twig" transform="translate(248 0) scale(-1 1)"/>
   <path d="M124 17l6 9-6 9-6-9Z" fill="#ae7131"/>
  </svg>
- <nav id="tools" hidden><button id="backup">Скачать JSON</button><button id="upload" class="outline">↑ Импорт .atdb</button><button id="logout">Выйти</button></nav>
+ <nav id="tools" hidden><button id="backup" title="Скачать архив в формате JSON">Скачать JSON</button><button id="upload" class="outline">↑ Импорт .atdb</button><button id="logout">Выйти</button></nav>
 </header>
 <form id="login" autocomplete="off">
  <svg aria-hidden="true" viewBox="0 0 248 52">
@@ -55,10 +56,17 @@
  <a href="./">Вернуться к дереву</a>
 </form>
 <div id="status" role="status"></div>
+<div id="modes" class="row" hidden>
+ <div class="segmented" aria-label="Разделы редактора">
+  <button data-mode="people">Люди</button><button data-mode="family">Фамилии</button><button data-mode="visibility">Показ</button>
+ </div>
+ <button class="primary" id="create">＋ Добавить человека</button>
+</div>
 <main id="workspace" hidden>
- <aside>
-  <div class="row"><h2>Родственники</h2><button class="outline" id="create">＋ Добавить</button></div>
+ <aside id="catalog">
+  <div class="row"><h2 id="listTitle">Родственники</h2></div>
   <input id="search" type="search" placeholder="Поиск по ФИО, месту или номеру" aria-label="Найти родственника">
+  <select id="filter" aria-label="Отобрать записи"></select>
   <div class="row tiny"><span id="amount" role="status"></span><button id="toggle">Показать список</button></div>
   <div id="results" class="list"></div>
  </aside>
@@ -68,19 +76,106 @@
    <a id="visit" target="_blank" rel="noopener">Открыть в дереве ↗</a>
   </div>
   <h1 id="heading"></h1>
-  <form id="edit" autocomplete="off">
-   <div class="fields">
+  <form id="edit" autocomplete="off" novalidate>
+   <div id="personView">
+    <div id="subnav" class="tabs" aria-label="Редактирование карточки">
+     <button type="button" data-page="facts">Данные</button>
+     <button type="button" data-page="kin">Родство</button>
+     <button type="button" data-page="text">Биография и истории</button>
+     <button type="button" data-page="images">Фотографии</button>
+     <button type="button" data-page="events">События и разделы</button>
+     <button type="button" data-page="privacy">Показ</button>
+    </div>
+    <div id="facts" class="pane">
+    <div class="fields">
     <label>Фамилия<input id="f"></label><label>Имя<input id="n"></label>
     <label>Отчество<input id="t"></label><label>Девичья фамилия<input id="m"></label>
     <label>Пол<select id="g"><option value="">Не указан</option><option value="1">Мужской</option><option value="2">Женский</option></select></label>
     <label>Век рождения<select id="c"><option value="">Неизвестен</option></select></label>
-    <label>Место рождения<input id="l"></label><label>Занятие<input id="j"></label>
+    <label>Дата рождения<input id="b" placeholder="ДД.ММ.ГГГГ, год или «около …»"></label>
+    <label>Дата смерти<input id="death" placeholder="ДД.ММ.ГГГГ, год или «около …»"></label>
+    <label>Место рождения<input id="l"></label><label>Место смерти<input id="deathPlace"></label>
+    <label class="wide">Занятие<input id="j"></label>
    </div>
+   <p class="hint" id="datesHint"></p>
+   </div>
+   <div id="kin" class="pane" hidden>
+   <p class="hint">Связи действуют в обе стороны. Выберите имя, чтобы открыть запись.</p>
    <section><div class="row"><h3>Родители</h3><button type="button" id="addP">＋ Выбрать родителя</button></div><div class="relations" id="parents"></div></section>
    <section><div class="row"><h3>Супруги</h3><button type="button" id="addS">＋ Выбрать супруга</button></div><div class="relations" id="spouses"></div></section>
-   <section id="kids"><h3>Дети</h3><div id="children" class="relations"></div></section>
+   <section id="kids"><div class="row"><h3>Дети</h3><button type="button" id="newChild">＋ Создать запись ребёнка</button></div><div id="children" class="relations"></div>
+    <p class="hint">Чтобы связать с существующей записью, выберите родителя в карточке ребёнка.</p>
+   </section>
+   </div>
+   <div id="text" class="pane" hidden>
+    <label>Биография<textarea id="bio" rows="5" placeholder="Краткая биография"></textarea></label>
+    <p class="hint" id="bioHint"></p>
+    <section><h3>История жизни</h3><div id="story"></div></section>
+    <button type="button" id="newStory" class="outline">＋ Добавить историю</button>
+   </div>
+   <div id="images" class="pane" hidden>
+    <div class="row"><h3>Портрет</h3><button type="button" data-photo-input="portrait">Выбрать фото</button></div>
+    <div id="portrait"></div>
+    <section><div class="row"><h3>Фотографии и документы</h3><button type="button" data-photo-input="gallery">＋ Загрузить файлы</button></div>
+     <p class="hint" id="photoHint"></p>
+     <div id="gallery"></div>
+    </section>
+   </div>
+   <div id="events" class="pane" hidden>
+    <div class="row"><h3>События и сведения</h3><button type="button" id="addExtra">＋ Добавить группу</button></div>
+    <p class="hint">В одной группе можно сохранить несколько записей, например о переездах или службе. Для показа новой группы включите её на вкладке «Показ».</p>
+    <div id="extra"></div>
+    <section><div class="row" id="sectionHead"><h3>Собственные разделы</h3><button type="button" id="addSection">＋ Добавить раздел</button></div>
+     <div id="sections"></div>
+    </section>
+   </div>
+   <div id="privacy" class="pane" hidden>
+    <p class="hint">Только для этой карточки. Оставьте «По умолчанию», чтобы использовать общие настройки показа.</p>
+    <div id="perPerson"></div>
+   </div>
+   </div>
+   <div id="familyView" hidden>
+    <div class="fields">
+     <label class="wide">Название ветви<input id="branchTitle" placeholder="Например, Языковы"></label>
+     <label class="wide">Варианты фамилии через запятую<input id="surnames" placeholder="Языков, Языкова"></label>
+    </div>
+    <div class="bar variant-row">
+     <input id="variant" list="surnameChoices" type="search" placeholder="Найти фамилию в архиве" aria-label="Найти фамилию в архиве">
+     <datalist id="surnameChoices"></datalist>
+     <button type="button" id="appendVariant">＋ Добавить вариант</button>
+    </div>
+    <div class="optionPair">
+     <label><input type="checkbox" id="visible">Показывать ветвь на сайте</label>
+     <label><input type="checkbox" id="pinned">Закрепить в начале</label>
+    </div>
+    <section>
+     <div class="row"><h3>Обложка</h3><button type="button" data-photo-input="cover">Выбрать фото</button></div>
+     <div id="cover"></div>
+     <h3>История семьи</h3><div id="branchBody"></div>
+    </section>
+    <section>
+     <div class="row"><h3>Основатели ветви</h3><button id="addRoot" type="button">＋ Выбрать</button></div>
+     <p class="hint">Если список пуст, дерево определит основателей по родственным связям.</p>
+     <div class="relations" id="roots"></div>
+    </section>
+    <section>
+     <div class="row"><h3>Добавлены вручную</h3><button id="addMember" type="button">＋ Выбрать</button></div>
+     <p class="hint">Можно добавить человека с другой фамилией.</p>
+     <div class="relations" id="include"></div>
+     <details id="members"><summary id="memberCount"></summary><div class="relations" id="memberList"></div></details>
+    </section>
+    <button id="resetBranch" type="button" class="danger"></button>
+   </div>
+   <div id="visibilityView" hidden>
+    <p>Выберите сведения для посетителей сайта. Индивидуальные настройки в карточке человека имеют приоритет. Проверьте тексты, подписи к снимкам и события перед публикацией. Упомянутые в них имена и даты остаются частью текста.</p>
+    <p class="hint">Изначально скрыты даты, место смерти, биографии, сканы и отдельные группы сведений. Новые портреты, фотографии, истории и разделы по умолчанию видны.</p>
+    <div id="globalFields"></div>
+    <button id="resetVisibility" type="button" class="outline">Вернуть исходные настройки</button>
+   </div>
+   <input id="imageFile" type="file" accept="image/*" hidden>
+   <p role="status" id="progress"></p>
    <p role="alert" id="error"></p>
-   <div class="actions"><button type="button" id="undo">Отменить правки</button><button id="save" class="primary">Сохранить</button></div>
+   <div class="actions form-actions"><span class="tiny" id="pending" role="status"></span><button type="button" id="undo">Отменить правки</button><button id="save" class="primary">Сохранить</button></div>
   </form>
  </article>
 </main>
@@ -97,7 +192,7 @@
  <div id="drop" hidden><label>Выберите файл .atdb или перетащите его сюда<input type="file" id="file" accept=".atdb"></label></div>
  <div id="summary"></div>
  <div id="notice" role="alert"></div>
- <div class="actions"><button id="cancel" data-close>Отмена</button><button id="proceed" class="primary">Опубликовать</button></div>
+ <div class="actions"><button id="cancel" data-close>Назад</button><button id="proceed" class="primary">Опубликовать</button></div>
 </dialog>
 <noscript>Для работы с архивом включите JavaScript.</noscript>
 </body></html>

@@ -1,4 +1,4 @@
-import {materialize} from '../docs/family.mjs';
+import {publicArchive,referencedPhotos,archiveFields} from '../docs/family.mjs';
 const siteOrigin='https://sergeystarodubtcev.github.io';
 const enc=new TextEncoder();
 const hex=a=>Array.from(new Uint8Array(a),b=>b.toString(16).padStart(2,'0')).join('');
@@ -34,11 +34,61 @@ const headers={'Access-Control-Allow-Origin':siteOrigin,'Access-Control-Allow-He
 const json=(value,status=200)=>new Response(JSON.stringify(value),{headers,status});
 function valid(archive){
  if(archive.version!==1||!Array.isArray(archive.base)||!Number.isSafeInteger(archive.nextId))return false;
- if(!archive.edits||!archive.aliases||Object.keys(archive).some(k=>!['base','version','nextId','edits','aliases','updatedAt'].includes(k)))return false;
- const keys=new Set(['i','p','g','f','m','n','t','c','l','j','s']);
+ if(archive.schema!=null&&archive.schema!==2)return false;
+ if(!archive.edits||!archive.aliases||Object.keys(archive).some(k=>!['base','version','nextId','edits','aliases','updatedAt','schema','branches','visibility'].includes(k)))return false;
+ const keys=new Set(archiveFields);
  for(const v of [...archive.base,...Object.values(archive.edits)])if(!v||Object.keys(v).some(k=>!keys.has(k)))return false;
- const all=materialize(archive);
+ const all=publicArchive(archive).base;
  return all.length>=1369&&all.some(x=>x.i===1000000001);
+}
+function format(bytes){
+ const match=(offset,...values)=>values.every((v,i)=>bytes[offset+i]===v);
+ if(match(0,255,216,255))return 'image/jpeg';
+ if(match(0,137,80,78,71,13,10,26,10))return 'image/png';
+ if(match(0,82,73,70,70)&&match(8,87,69,66,80))return 'image/webp';
+ return '';
+}
+async function storePhotos(bucket,images){
+ if(!Array.isArray(images)||!images.length||images.length>15)return json({},422);
+ const checked=[];
+ for(const image of images){
+  if(typeof image?.data!=='string'||image.data.length>6000000)return json({},413);
+  let bytes;
+  try{bytes=Uint8Array.from(atob(image.data),c=>c.charCodeAt(0))}catch{return json({},422)}
+  if(!format(bytes)||bytes.length<32)return json({},422);
+  const id=hex(await crypto.subtle.digest('SHA-256',bytes));
+  checked.push({bytes,id});
+ }
+ for(let i=0;i<checked.length;i+=4){
+  await Promise.all(checked.slice(i,i+4).map(({bytes,id})=>bucket.put('pictures/'+id,bytes)));
+ }
+ return json({ids:checked.map(x=>x.id)});
+}
+async function photoResponse(bucket,id){
+ if(!/^[a-f0-9]{64}$/.test(id))return json({},404);
+ const file=await bucket.get('pictures/'+id);
+ if(!file)return json({},404);
+ const bytes=new Uint8Array(await file.arrayBuffer());
+ const mime=format(bytes);
+ if(!mime)return json({},404);
+ return new Response(bytes,{headers:{...headers,'Content-Type':mime,'Content-Security-Policy':"default-src 'none'"}});
+}
+// Keep detailed records in a separate object so that a rollback cannot reveal
+// the private fields through the first version's public archive endpoint.
+const archiveKey='family-v2';
+async function latest(bucket){
+ const current=await bucket.get(archiveKey);
+ return current||await bucket.get('archive');
+}
+let cached;
+async function reader(bucket){
+ const meta=bucket.head?await bucket.head(archiveKey):null;
+ if(meta&&cached?.bucket===bucket&&cached.sha===meta.etag)return cached;
+ const r=await latest(bucket);
+ if(!r)return null;
+ const archive=publicArchive(await r.json());
+ const snapshot={bucket,sha:r.etag,photos:referencedPhotos(archive),content:JSON.stringify({sha:r.etag,archive})};
+ cached=snapshot;return snapshot;
 }
 async function serve(request,env){
  const path=new URL(request.url).pathname;
@@ -48,15 +98,19 @@ async function serve(request,env){
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
  const bucket=env.BUCKET;
  if(!bucket)return json({error:'storage'},503);
- if(path==='/api/archive'&&request.method==='GET'){
-  const r=await bucket.get('archive');
-  return r?json({sha:r.etag,archive:await r.json()}):json({empty:true},404);
+ if(request.method==='GET'){
+  const photo=path.match(/^\/api\/photo\/([a-f0-9]{64})$/);
+  if(!photo&&path!=='/api/archive')return json({},404);
+  const snapshot=await reader(bucket);
+  if(!snapshot)return json({empty:true},404);
+  if(photo)return snapshot.photos.has(photo[1])?photoResponse(bucket,photo[1]):json({},404);
+  return new Response(snapshot.content,{headers});
  }
- if(request.method!=='POST'||!['/api/login','/api/save','/api/rotate','/api/sync'].includes(path))return json({},404);
+ if(request.method!=='POST'||!['/api/login','/api/save','/api/rotate','/api/sync','/api/sync-load','/api/photos','/api/photo'].includes(path))return json({},404);
  if(!request.headers.get('content-type')?.includes('application/json'))return json({},415);
- if(Number(request.headers.get('content-length'))>2000000)return json({},413);
+ if(Number(request.headers.get('content-length'))>12000000)return json({},413);
  const text=await request.text();
- if(text.length>2000000)return json({},413);
+ if(text.length>12000000)return json({},413);
  let body;try{body=JSON.parse(text)}catch{return json({},400)}
  if(!body||typeof body!=='object')return json({},400);
  if(path==='/api/rotate'){
@@ -65,14 +119,17 @@ async function serve(request,env){
   await bucket.put('access',JSON.stringify({salt:body.salt,digest:body.digest}));
   return json({changed:true});
  }
- if(path==='/api/sync'){
+ if(path==='/api/sync'||path==='/api/sync-load'||(body.key&&(path==='/api/photos'||path==='/api/photo'))){
   if(!equal(await hash(body.key||''),env.SYNC_HASH))return json({},403);
  }else{
   const result=await authenticate(bucket,body.password,request.headers.get('cf-connecting-ip')||'family');
   if(result!==200)return json({},result);
  }
- const current=await bucket.get('archive');
- if(path==='/api/login')return current?json({sha:current.etag,archive:await current.json()}):json({},503);
+ if(path==='/api/photos')return storePhotos(bucket,body.images);
+ if(path==='/api/photo')return photoResponse(bucket,body.id);
+ const rich=await bucket.get(archiveKey);
+ const current=rich||await bucket.get('archive');
+ if(path==='/api/login'||path==='/api/sync-load')return current?json({sha:current.etag,archive:await current.json()}):json({},503);
  if(!current&&path!=='/api/sync')return json({},409);
  if(current&&body.sha!==current.etag)return json({},409);
  const archive=body.archive;
@@ -81,12 +138,14 @@ async function serve(request,env){
   if(current){
    const old=await current.text();
    const ids=new Set(archive.base.map(p=>p.i));
-   if(JSON.parse(old).base.some(p=>!ids.has(p.i)))return json({},422);
+   const previous=JSON.parse(old);
+   if(previous.schema===2&&archive.schema!==2)return json({},409);
+   if(previous.base.some(p=>!ids.has(p.i)))return json({},422);
    await bucket.put('versions/'+current.etag+'.json',old);
   }
  }catch{return json({},422)}
- const cond=current?{etagMatches:current.etag}:{etagDoesNotMatch:'*'};
- const saved=await bucket.put('archive',JSON.stringify(archive),{onlyIf:cond});
+ const cond=rich?{etagMatches:current.etag}:{etagDoesNotMatch:'*'};
+ const saved=await bucket.put(archiveKey,JSON.stringify(archive),{onlyIf:cond});
  return saved?json({sha:saved.etag}):json({},409);
 }
 export default {async fetch(request,env){

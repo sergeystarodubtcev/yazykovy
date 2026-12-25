@@ -1,9 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {fixture} from './fixture.mjs';
 import {materialize,editPerson,mergeImport} from '../docs/family.mjs';
 import server from '../server/service.mjs';
-const before=JSON.parse(readFileSync(new URL('../docs/archive.json',import.meta.url)));
+const before=fixture();
 const alex=1000000001;
 const find=(a,i)=>materialize(a).find(p=>p.i===i);
 const rows=before.base.filter(p=>p.i<1000000000);

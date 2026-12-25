@@ -1,15 +1,13 @@
 import {readFile, readdir, stat, writeFile, mkdir, rename, access} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {mergeImport} from '../docs/family.mjs';
-import {readAtdb} from '../docs/atdb.mjs';
-import {load,save} from './repository.mjs';
+import {load,save,importDatabase} from './repository.mjs';
 
-const folder=resolve(process.argv[2]||'..');
+const folder=resolve(process.argv.slice(2).find(arg=>arg!=='--check')||'..');
 const stateDir=join(process.env.LOCALAPPDATA||process.env.HOME,'Yazykovy',createHash('sha256').update(folder.toLowerCase()).digest('hex').slice(0,12));
 const dry=process.argv.includes('--check');
 const exists=path=>access(path).then(()=>true,()=>false);
-await mkdir(stateDir,{recursive:true});
+if(!dry)await mkdir(stateDir,{recursive:true});
 const stateFile=join(stateDir,'last.json');
 async function run(){
  const list=[];
@@ -23,7 +21,7 @@ async function run(){
  if(!newest)throw Error('Файл .atdb не найден.');
  const {path,size,mtimeMs,file}=newest;
  const last=(await exists(stateFile))?JSON.parse(await readFile(stateFile,'utf8')):{};
- if(!dry&&last.target==='archive-v1'&&last.file===file&&last.size===size&&last.mtimeMs===mtimeMs)return;
+ if(!dry&&last.target==='archive-v2'&&last.file===file&&last.size===size&&last.mtimeMs===mtimeMs)return;
  if(Date.now()-mtimeMs<15000||await exists(path+'-journal')||await exists(path+'-wal'))throw Error('Файл ещё записывается. Повторим после закрытия «Древа».');
  if(mtimeMs<last.mtimeMs&&!dry)throw Error('Файл старше последней обработанной базы.');
  if(size>100*1024*1024)throw Error('Файл больше 100 МБ. Проверьте его вручную.');
@@ -31,13 +29,11 @@ async function run(){
  const after=await stat(path);
  if(after.size!==size||after.mtimeMs!==mtimeMs||await exists(path+'-journal')||await exists(path+'-wal'))throw Error('Дождитесь окончания записи.');
  const digest=createHash('sha256').update(bytes).digest('hex');
- const rows=await readAtdb(bytes);
  const current=await load();
- const result=mergeImport(current.archive,rows);
- const {archive,added,updated,retained}=result;
- if(retained>Math.max(20,current.archive.base.length*.1))throw Error('Слишком много отсутствующих записей. Проверьте файл через админку.');
- const info={target:'archive-v1',file,size,mtimeMs,digest,rows:rows.length,added,updated,retained,sha:current.sha,at:new Date().toISOString()};
- if(!dry&&(added||updated)){
+ const {archive,rows,added,updated,retained}=await importDatabase(current.archive,bytes,dry);
+ const info={target:'archive-v2',file,size,mtimeMs,digest,rows,added,updated,retained,sha:current.sha,at:new Date().toISOString()};
+ const changed=added||updated||current.archive.schema!==2;
+ if(!dry&&changed){
   const response=await save(archive,current.sha);
   info.sha=response.sha;
  }
@@ -45,8 +41,8 @@ async function run(){
   await writeFile(stateFile+'.tmp',JSON.stringify(info,null,2));
   await rename(stateFile+'.tmp',stateFile);
  }
- console.log(JSON.stringify(info));
- return added||updated?'В архиве есть изменения.':'Архив актуален.';
+ console.log(JSON.stringify({target:info.target,rows,added,updated,retained,checkOnly:dry}));
+ return changed?'В архиве есть изменения.':'Архив актуален.';
 }
 try{
  const message=await run();

@@ -1,12 +1,22 @@
-import {openArchive,publish} from './transport.mjs';
-import {materialize,editPerson,mergeImport} from './family.mjs';
+import {openArchive,publish,importAtdb} from './transport.mjs';
+import {materialize,editPerson,branches} from './family.mjs';
+import {clearPhotos} from './rich.mjs';
+import {node,button,visibilityKeys,visibilityView,contentView,preview} from './admin-content.mjs';
 
 const $=id=>document.getElementById(id);
-const form=$('edit'), modal=$('confirm'), picker=$('picker');
-const labels={f:'Фамилия',n:'Имя',t:'Отчество',m:'Девичья фамилия',g:'Пол',c:'Век рождения',l:'Место рождения',j:'Занятие',p:'Родители',s:'Супруги'};
-const fields=['f','n','t','m','g','c','l','j'];
+const form=$('edit'),modal=$('confirm'),picker=$('picker');
+const fields=['f','n','t','m','g','c','b','death','l','deathPlace','j','bio'];
+const labels={
+ f:'Фамилия',n:'Имя',t:'Отчество',m:'Девичья фамилия',g:'Пол',c:'Век рождения',b:'Дата рождения',death:'Дата смерти',l:'Место рождения',deathPlace:'Место смерти',j:'Занятие',
+ p:'Родители',s:'Супруги',bio:'Биография',story:'История жизни',portrait:'Портрет',gallery:'Фото и документы',extra:'События',sections:'Разделы',hidden:'Скрытые поля',published:'Показанные поля',
+ title:'Название ветви',surnames:'Фамилии',body:'История семьи',cover:'Обложка',roots:'Основатели',include:'Дополнительные участники',pinned:'Закрепление'
+};
 const roman=' I II III IV V VI VII VIII IX X XI XII XIII XIV XV XVI XVII XVIII XIX XX XXI'.split(' ');
 for(let n=21;n>0;n--)$('c').add(new Option(roman[n]+' век',n));
+$('b').addEventListener('change',()=>{
+ const year=Number($('b').value.match(/(?:^|\D)(1\d{3}|20\d{2}|2100)(?!\d)/u)?.[1]);
+ if(year&&$('b').value.trim()!==original?.b){$('c').value=String(Math.ceil(year/100));refresh()}
+});
 $('g').required=true;
 $('g').options[0].text='Выберите';
 $('g').options[0].disabled=true;
@@ -25,48 +35,79 @@ function message(e,secret=password){
 }
 const sorted=a=>[...a].sort((a,b)=>a-b);
 const narrow=matchMedia('(max-width:780px)');
-let archive, table=new Map(), people=[], active, original, links, pickType, staged, busy=false;
-const node=(tag,text,cls='')=>{
- const n=document.createElement(tag); n.textContent=text; n.className=cls; return n;
-};
-function button(text,callback,cls){
- const b=node('button',text,cls);b.type='button'; b.onclick=callback;return b;
-}
+
+let archive,table,all,people,families,keys;
+let mode,active,original,links,content,permissions,staged,pickType,branchId;
+let busy=false,mounting=false;
+const tabs=[...document.querySelectorAll('[data-mode]')];
+const pages=[...document.querySelectorAll('[data-page]')];
+const last={people:726,family:'',visibility:''};
+const isFamily=()=>mode==='family';
+const isPerson=()=>mode==='people';
+const pending=()=>busy||content?.busy();
 function status(text,fail=false){
  $('status').classList.toggle('error',fail);
  $('status').textContent=text;
 }
+
+function fail(err){
+ $('error').textContent=typeof err==='string'?err:message(err);
+ $('error').scrollIntoView({block:'nearest'});
+}
 function setArchive(a){
- const all=materialize(a);
+ all=materialize(a);
  table=new Map(all.map(p=>[p.i,p]));
- people=all.map(p=>({p,title:name(p),text:norm(join([p.f,p.m,p.n,p.t,p.l,p.j]))}))
-  .sort((a,b)=>a.title.localeCompare(b.title,'ru')||a.p.i-b.p.i);
+ people=all.map(p=>({id:p.i,item:p,title:name(p),note:brief(p),text:norm(join([p.f,p.m,p.n,p.t,p.l,p.j]))}))
+  .sort((a,b)=>a.title.localeCompare(b.title,'ru')||a.id-b.id);
+ families=branches(a,all).map(p=>({id:p.id,item:p,title:p.title,note:join([count(p.members.length),'чел.',p.pinned&&' · Закреплено',p.hidden&&' · Скрыто']),text:norm(join([p.title,...p.surnames]))}));
+ keys=visibilityKeys(all,a);
+ const names=[...new Set(all.flatMap(p=>[p.f,p.m]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
+ $('surnameChoices').replaceChildren(...names.map(n=>new Option(n,n)));
  archive=a;
 }
 function brief(p){
  return [p.f&&p.m&&p.m!==p.f?p.m:'',p.c&&roman[p.c]+' век',p.l,'№ '+p.i].filter(Boolean).join(' · ');
 }
-function display(id){const p=table.get(id);return name(p)+(p.r?' · № '+id:'')}
+
+function display(id){
+ const p=table.get(id);
+ return p?name(p)+(p.r?' · № '+id:''):'№ '+id;
+}
+const filters={
+ people:[['','Все записи'],['branch','Потомки Кирея'],['photos','С фотографиями'],['story','С биографией или историями'],['modified','С ручными правками']],
+ family:[['','Все фамилии'],['pinned','Закреплённые'],['hidden','Скрытые'],['modified','Изменённые вручную']]
+};
+function matches(item,filter){
+ switch(filter){
+  case 'branch':return item.a;
+  case 'photos':return item.portrait||item.gallery?.length;
+  case 'story':return item.story?.length||item.bio||item.sections?.length;
+  case 'modified':return isPerson()?archive.edits?.[item.i]||item.i>=1e9:Object.hasOwn(archive.branches||{},item.id);
+  case 'hidden':case 'pinned':return item[filter];
+  default:return true;
+ }
+}
 function renderList(pick=false){
+ if(!pick&&mode==='visibility')return;
  const el=$(pick?'matches':'results');
- const query=norm($(pick?'pickSearch':'search').value);
- const terms=query.split(/\s+/).filter(Boolean);
- const exclude=pick?new Set([active,...links.p,...links.s]):new Set();
- const list=people.filter(({p,text})=>!exclude.has(p.i)&&terms.every(s=>/^#?\d+$/.test(s)?String(p.i)===s.replace('#',''):text.includes(s)));
+ const terms=norm($(pick?'pickSearch':'search').value).split(/\s+/).filter(Boolean);
+ const exclude=new Set(!pick?[]:isFamily()?links[pickType]:[active,...links.p,...links.s]);
+ const items=pick||isPerson()?people:families;
+ const list=items.filter(({id,text,item})=>!exclude.has(id)&&(pick||matches(item,$('filter').value))&&terms.every(s=>/^#?\d+$/.test(s)?String(id)===s.replace('#',''):text.includes(s)));
  el.replaceChildren();el.scrollTop=0;
  if(!pick){
-  $('amount').textContent=query?'Найдено '+count(list.length)+' из '+count(people.length):'Всего записей — '+count(people.length);
-  const index=list.findIndex(({p})=>p.i===active);
-  if(!query&&index>0)list.unshift(...list.splice(index,1));
+  $('amount').textContent=terms.length||$('filter').value?'Найдено '+count(list.length)+' из '+count(items.length):'Всего записей — '+count(items.length);
+  const index=list.findIndex(p=>p.id===active);
+  if(!terms.length&&index>0)list.unshift(...list.splice(index,1));
  }
  if(!list.length){el.append(node('p','Совпадений нет'));return}
  let start=0;
  function more(){
   const cards=document.createDocumentFragment();
-  for(const {p,title} of list.slice(start,start+70)){
-   const b=button('',()=>pick?choose(p.i):go(p.i));
-   if(!pick&&p.i===active)b.setAttribute('aria-current','true');
-   b.append(node('span',title),node('em',brief(p)));
+  for(const {id,title,note} of list.slice(start,start+70)){
+   const b=button('',()=>pick?choose(id):go(mode,id));
+   if(!pick&&id===active)b.setAttribute('aria-current','true');
+   b.append(node('span',title),node('em',note));
    cards.append(b);
   }
   start+=70;
@@ -88,39 +129,59 @@ $('toggle').onclick=()=>toggle(!$('results').classList.contains('shown'));
 $('search').oninput=()=>{toggle(true);renderList()};
 $('search').onfocus=()=>toggle(true);
 $('pickSearch').oninput=()=>renderList(true);
-$('create').onclick=()=>go(0);
 
+$('filter').onchange=()=>{toggle(true);renderList()};
+$('create').onclick=()=>go(mode,isPerson()?0:'');
+function variants(){
+ return [...new Set($('surnames').value.split(/[,;\n]/u).map(s=>s.trim()).filter(Boolean))];
+}
 function row(){
+ if(mode==='visibility')return permissions.getValue();
+ if(isFamily())return {
+  title:$('branchTitle').value.trim(),surnames:variants(),hidden:!$('visible').checked,pinned:$('pinned').checked,
+  roots:links.roots.slice(),include:links.include.slice(),...content.getValue()
+ };
  const r={i:active};
  for(const k of fields)r[k]=['g','c'].includes(k)?Number($(k).value)||null:$(k).value.trim();
- return {...r,p:sorted(links.p),s:sorted(links.s)};
+ return {...r,p:sorted(links.p),s:sorted(links.s),...content.getValue(),...permissions.getValue()};
 }
-function changes(){
+function changes(after=row()){
  if(!original)return [];
- const after=row();
- return Object.keys(labels).filter(k=>JSON.stringify(original[k])!==JSON.stringify(after[k]));
+ return Object.keys(after).filter(k=>JSON.stringify(original[k])!==JSON.stringify(after[k]));
 }
-function dirty(){return changes().length>0}
+function dirty(){
+ if(!original)return false;
+ try{return changes().length>0}catch{return true}
+}
 function refresh(){
+ if(mounting||!original)return;
+ let n;
+ try{n=changes().length}catch(err){
+  $('error').textContent=message(err);$('undo').disabled=false;$('save').disabled=true;return;
+ }
+ if(isPerson())$('bioHint').textContent=permissions.visible('bio')?'Биография видна посетителям сайта.':'Биография скрыта. Чтобы её опубликовать, на вкладке «Показ» выберите «Показывать» для краткой биографии.';
  $('error').textContent='';
- $('undo').disabled=$('save').disabled=!dirty();
+ $('undo').disabled=$('save').disabled=!n;
+ $('pending').textContent=n?'Изменений — '+n:'';
 }
 form.oninput=refresh;
+form.onchange=refresh;
 function relations(){
- for(const [k,id] of [['p','parents'],['s','spouses']]){
+ const groups=isFamily()?[['roots','roots'],['include','include']]:[['p','parents'],['s','spouses']];
+ for(const [k,id] of groups){
   const el=$(id);el.replaceChildren();
   for(const i of links[k]){
    const tag=node('div','','tag'),title=display(i);
    const clear=button('✕',()=>{links[k]=links[k].filter(j=>j!==i);relations();refresh()},'remove');
    clear.setAttribute('aria-label','Убрать связь с записью «'+title+'»');
-   tag.append(button(title,()=>go(i)),clear);el.append(tag);
+   tag.append(button(title,()=>go('people',i)),clear);el.append(tag);
   }
  }
- $('addP').hidden=links.p.length>=2;
+ if(isFamily())members();else $('addP').hidden=links.p.length>=2;
 }
 function select(k){
  pickType=k;
- $('pickTitle').textContent=k==='p'?'Выберите родителя':'Выберите супруга';
+ $('pickTitle').textContent={p:'Выберите родителя',s:'Выберите супруга',roots:'Основатель ветви',include:'Добавить в ветвь'}[k];
  $('pickSearch').value='';renderList(true);picker.showModal();$('pickSearch').focus();
 }
 function choose(id){
@@ -128,43 +189,155 @@ function choose(id){
 }
 $('addP').onclick=()=>select('p');
 $('addS').onclick=()=>select('s');
-function locate(id,replace=false){
- const url=id?'#'+id:'#new';
- if(location.hash!==url)history[replace?'replaceState':'pushState'](null,'',url);
+$('addRoot').onclick=()=>select('roots');
+$('addMember').onclick=()=>select('include');
+$('newChild').onclick=()=>{
+ const parent=active;
+ if(go('people',0)){
+  links.p=[parent];relations();refresh();
+ }
+};
+function branchChanges(data,remove=false){
+ const next={...archive,branches:{...archive.branches},updatedAt:new Date().toISOString()};
+ if(remove)delete next.branches[branchId];
+ else next.branches[branchId]={...data,id:branchId};
+ return next;
 }
-function pickId(){
+function members(){
+ const proposed={title:$('branchTitle').value.trim()||'Новая ветвь',surnames:variants(),include:links.include,roots:links.roots};
+ let current;
+ try{current=branches(branchChanges(proposed),all).find(v=>v.id===branchId)}
+ catch(e){$('memberCount').textContent=message(e);$('memberList').replaceChildren();return}
+ const ids=current?.members||[];
+ $('memberCount').textContent='В составе ветви — '+count(ids.length);
+ if($('members').open)$('memberList').replaceChildren(...ids.map(i=>button(display(i),()=>go('people',i))));
+}
+$('surnames').oninput=members;
+$('appendVariant').onclick=()=>{
+ const name=$('variant').value.trim();
+ if(!name)return $('variant').focus();
+ const options=variants();
+ if(!options.some(s=>norm(s)===norm(name)))options.push(name);
+ $('surnames').value=options.join(', ');
+ $('variant').value='';members();refresh();
+};
+$('variant').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('appendVariant').click()}};
+$('members').ontoggle=()=>{if(isFamily()&&$('members').open)members()};
+function page(key){
+ if(key==='privacy'){
+  for(const [title] of content.groups())permissions.addExtra(title);
+ }
+ for(const b of pages){
+  const on=b.dataset.page===key;
+  b.setAttribute('aria-pressed',String(on));
+  $(b.dataset.page).hidden=!on;
+ }
+}
+pages.forEach(b=>b.onclick=()=>page(b.dataset.page));
+$('newStory').onclick=()=>{page('events');$('addSection').click()};
+function setupScope(next){
+ const switched=next!==mode;mode=next;
+ tabs.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
+ $('catalog').hidden=$('create').hidden=mode==='visibility';
+ $('workspace').classList.toggle('settings',mode==='visibility');
+ $('personView').hidden=!isPerson();
+ $('familyView').hidden=!isFamily();
+ $('visibilityView').hidden=mode!=='visibility';
+ if(switched&&mode!=='visibility'){
+  $('listTitle').textContent=isFamily()?'Ветви рода':'Родственники';
+  $('create').textContent=isFamily()?'＋ Создать ветвь':'＋ Добавить человека';
+  $('search').value='';
+  const hint=isFamily()?'Название или вариант фамилии':'ФИО, место или номер';
+  $('search').placeholder=hint;
+  $('search').setAttribute('aria-label',hint);
+  $('filter').replaceChildren(...filters[mode].map(([id,t])=>new Option(t,id)));
+ }
+}
+function path(){
+ return isPerson()?'#'+(active||'new'):isFamily()?'#family-'+(active?encodeURIComponent(active):'new'):'#visibility';
+}
+function locate(replace){
+ if(location.hash!==path())history[replace?'replaceState':'pushState'](null,'',path());
+}
+function fromPath(){
  const hash=location.hash.slice(1);
- if(hash==='new')return 0;
- return table.has(Number(hash))?Number(hash):726;
+ if(hash==='visibility')return ['visibility',''];
+ if(hash.startsWith('family-')){
+  let id='';
+  try{id=decodeURIComponent(hash.slice(7))}catch{}
+  return ['family',id==='new'?'':families.find(b=>b.id===id)?.id||families[0]?.id||''];
+ }
+ return ['people',hash==='new'?0:table.has(Number(hash))?Number(hash):726];
 }
-function show(id,replace=false){
+function show(next,id,replace=false){
+ mounting=true;
+ original=null;permissions=null;content=null;
+ for(const id of ['gallery','portrait','cover','story','branchBody','sections','extra','perPerson','globalFields','memberList'])$(id).replaceChildren();
+ setupScope(next);
  active=id;
- const p=table.get(id);
- $('identity').textContent=p?['Запись № '+p.i,p.a&&'Поколение '+(roman[p.a]||p.a)].filter(Boolean).join(' · '):'Семейный архив';
- $('heading').textContent=p?name(p):'Новый родственник';
- $('visit').hidden=!p;
- if(p)$('visit').href='./#p-'+id;
- for(const k of fields)$(k).value=p?.[k]??'';
- links={p:[...p?.p||[]],s:[...p?.s||[]]};
- $('kids').hidden=!p?.k.length;
- $('children').replaceChildren(...(p?.k||[]).map(i=>button(display(i),()=>go(i))));
- original=row();
- toggle(false);relations();refresh();renderList();locate(id,replace);
- $('save').textContent=id?'Сохранить':'Добавить в дерево';
+ if(id)last[mode]=id;
+ $('visit').hidden=!active;
+ $('progress').textContent='';
+ const activeCard=isPerson()?table.get(id):isFamily()?families.find(v=>v.id===id)?.item:null;
+ const p=activeCard||{};
+ if(mode!=='visibility'){
+  content=contentView({family:isFamily(),p,password,all,refresh,fail});
+ }
+ if(isPerson()){
+  $('identity').textContent=id?['Запись № '+p.i,p.a&&'Поколение '+(roman[p.a]||p.a)].filter(Boolean).join(' · '):'Семейный архив';
+  $('heading').textContent=id?name(p):'Новый родственник';
+  $('visit').href='./#p-'+id;
+  for(const k of fields)$(k).value=p[k]??'';
+  links={p:[...p.p||[]],s:[...p.s||[]]};
+  $('kids').hidden=!id;
+  $('children').replaceChildren(...(p.k||[]).map(i=>button(display(i),()=>go('people',i))));
+  permissions=visibilityView(false,archive,keys,p);
+  $('datesHint').textContent='Подойдут и приблизительные даты. Век подставится по году рождения, его можно поправить. Видимость дат задаётся на вкладке «Показ».';
+  $('photoHint').textContent='Для сканов из базы и загруженных фотографий действуют разные настройки показа.';
+  page('facts');relations();
+ }else if(isFamily()){
+  branchId=id||'custom-'+crypto.randomUUID();
+  $('identity').textContent=branchId.startsWith('custom-')?'Собственная ветвь':'Ветвь по фамилии';
+  $('heading').textContent=p.title||'Новая ветвь';
+  $('visit').href='./#family-'+encodeURIComponent(id);
+  $('branchTitle').value=p.title||'';
+  $('variant').value='';
+  $('surnames').value=(p.surnames||[]).join(', ');
+  $('visible').checked=!p.hidden;$('pinned').checked=!!p.pinned;
+  links={include:[...p.include||[]],roots:[...archive.branches?.[branchId]?.roots||[]]};
+  $('resetBranch').hidden=!id||!Object.hasOwn(archive.branches||{},id);
+  $('resetBranch').textContent=branchId.startsWith('custom-')?'Удалить ветвь':'Вернуть исходную ветвь';
+  $('members').open=false;relations();
+ }else{
+  $('identity').textContent='Настройки сайта';
+  $('heading').textContent='Что видно в дереве';
+  permissions=visibilityView(true,archive,keys);
+ }
+ original=structuredClone(row());
+ mounting=false;
+ toggle(false);refresh();renderList();locate(replace);
+ $('save').textContent=isPerson()&&!id?'Добавить в дерево':'Сохранить';
 }
 function discard(){
- return !dirty()||window.confirm('Оставить введённые изменения без сохранения?');
+ if(pending()){fail('Дождитесь окончания загрузки.');return false}
+ return !dirty()||window.confirm('Покинуть запись без сохранения изменений?');
 }
-function go(id,replace=false){
- if((modal.open||picker.open||!discard())){locate(active,true);return}
- status('');show(id,replace);
- if(!id)$('f').focus();
+function go(next,id,replace=false){
+ if(modal.open||picker.open||!discard()){locate(true);return false}
+ status('');show(next,id,replace);
+ if(!id&&mode!=='visibility')$(isFamily()?'branchTitle':'f').focus();
  else if(narrow.matches)$('identity').scrollIntoView({block:'start'});
+ return true;
 }
-$('undo').onclick=()=>{if(discard())show(active,true)};
-window.addEventListener('hashchange',()=>{if(archive)go(pickId(),true)});
+for(const b of tabs)b.onclick=()=>{
+ const next=b.dataset.mode;if(mode===next)return;
+ go(next,next==='family'?families.find(v=>v.id===last.family)?.id||families[0]?.id||'':last[next]);
+};
+$('undo').onclick=()=>{if(discard())show(mode,active,true)};
+$('resetVisibility').onclick=()=>{permissions.reset();refresh()};
+window.addEventListener('hashchange',()=>{if(password)go(...fromPath(),true)});
 window.addEventListener('beforeunload',event=>{
- if(dirty()||busy){event.preventDefault();event.returnValue=true}
+ if(dirty()||pending()){event.preventDefault();event.returnValue=true}
 });
 $('backup').onclick=()=>{
  const link=document.createElement('a');
@@ -194,20 +367,72 @@ function openModal(title,mode){
 modal.oncancel=e=>{if(busy)e.preventDefault()};
 modal.onclose=()=>{staged=null;$('file').value=''};
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>b.closest('dialog').close();
+
+function compare(data){
+ const review=node('div','','review');
+ const titles=mode==='visibility'?keys:{...labels,...(isFamily()?{hidden:'Показ ветви'}:{})};
+ for(const key of changes(data)){
+  const part=node('section');part.append(node('strong',titles[key]||key));
+  if(isPerson()&&Object.hasOwn(keys,key)){
+   const mark=key==='extra'?'Показ зависит от настроек отдельных групп':key==='gallery'?'Снимки и сканы настраиваются отдельно':permissions.visible(key)?'Видно на сайте':'Скрыто на сайте';
+   part.append(node('span',mark,'visibility-mark'));
+  }
+  const values=node('div','','values');
+  for(const [label,entry] of [['Было',original[key]],['Станет',data[key]]]){
+   const column=node('div'),body=node('div','','preview');
+   column.append(node('small',label),body);
+   preview(body,key,entry,keys,display,password);values.append(column);
+  }
+  part.append(values);review.append(part);
+ }
+ $('summary').append(review);
+}
+function validate(){
+ if(!isPerson())return;
+ if(!$('g').value){page('facts');$('g').focus();throw Error('Выберите пол.')}
+ const seen=new Set();
+ for(const [title,rows] of content.groups()){
+  if(!title||!rows.length||rows.some(t=>!t)||seen.has(title)||['__proto__','constructor','prototype'].includes(title)){
+   page('events');
+   throw Error('Дайте каждой группе уникальное название и заполните пустые записи либо уберите их.');
+  }
+  seen.add(title);
+ }
+}
 form.onsubmit=e=>{
  e.preventDefault();
+ if(pending())return fail('Дождитесь окончания загрузки.');
  if(!dirty())return;
  try{
-  const input=row(),next=editPerson(archive,input);
-  openModal(active?'Изменить запись?':'Добавить родственника?','save');
-  staged={next,id:active||next.nextId-1};
-  const items=changes().map(key=>labels[key].toLowerCase()).join(', ');
-  detail(name(input), (active?'Будут обновлены':'Указаны')+' следующие данные — '+items+'.', 'После публикации запись будет доступна в общем дереве.');
- }catch(err){$('error').textContent=message(err)}
+  validate();
+  const input=row();
+  let next,id=active;
+  if(isPerson()){
+   if(input.sections.some(s=>!s.title)){page('events');throw Error('Заполните заголовки разделов.')}
+   next=editPerson(archive,input);id=active||next.nextId-1;
+  }else if(isFamily()){
+   if(!input.title){$('branchTitle').focus();throw Error('Укажите название ветви.')}
+   next=branchChanges(input);id=branchId;branches(next,all);
+  }else{
+   next={...archive,visibility:input,updatedAt:new Date().toISOString()};
+  }
+  openModal('Проверить изменения','save');
+  staged={next,id};
+  detail(isPerson()?name(input):isFamily()?input.title:'Показ в общем дереве');
+  compare(input);
+ }catch(err){if(modal.open)modal.close();fail(err)}
+};
+$('resetBranch').onclick=()=>{
+ if(!active||!discard())return;
+ const custom=branchId.startsWith('custom-');
+ const next=branchChanges(null,true);
+ openModal(custom?'Удалить ветвь?':'Сбросить настройки?','save');
+ detail($('heading').textContent,custom?'Ветвь исчезнет из перечня фамилий. Карточки людей останутся в архиве.':'Название, обложка, история и ручной подбор людей вернутся к исходному состоянию.');
+ staged={next,id:custom?branches(next,all)[0]?.id||'':active};
 };
 $('upload').onclick=()=>{
- if(dirty()){
-  status('Перед импортом сохраните или отмените правки в карточке.',true);
+ if(pending()||dirty()){
+  status('Перед импортом дождитесь загрузки и сохраните или отмените правки.',true);
   $('status').scrollIntoView({block:'nearest'}); return;
  }
  openModal('Обновить из базы','upload');
@@ -219,11 +444,9 @@ async function readFile(file){
  lock(true);detail('Проверяем файл…');
  try{
   if(!/\.atdb$/i.test(file.name))throw new Error('Выберите файл с расширением .atdb');
-  const {readAtdb}=await import('./atdb.mjs');
-  const data=await readAtdb(new Uint8Array(await file.arrayBuffer()));
-  const {archive:next,added,updated,retained}=mergeImport(archive,data);
+  const {archive:next,added,updated,retained}=await importAtdb(archive,file,password,text=>detail(text));
   detail(file.name,'Новых записей — '+count(added)+'. Обновлений — '+count(updated)+'.',
-    'Сохранено записей, которых нет в файле, — '+count(retained)+'.',
+    'Сохранено записей, отсутствующих в файле, — '+count(retained)+'.',
     added||updated?'Ручные правки останутся в дереве. Публикация изменит общий архив.':'Изменений нет.');
   if(added||updated){
    staged={next,id:active};$('proceed').hidden=false;
@@ -241,7 +464,7 @@ drop.ondragleave=()=>drop.classList.remove('over');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');readFile(e.dataTransfer.files[0])};
 $('proceed').onclick=async()=>{
  if(busy||!password||!staged)return;
- const mode=modal.dataset.mode;
+ const importing=modal.dataset.mode==='upload';
  const normal=$('proceed').textContent;
  $('proceed').textContent='Публикуем…';
  $('notice').textContent='';lock(true);
@@ -250,7 +473,7 @@ $('proceed').onclick=async()=>{
   await publish(next,password);
   setArchive(next);
   $('search').value='';
-  show(id,mode==='upload');
+  show(mode,id,importing);
   status('Изменения опубликованы.');
   modal.close();
   $('status').scrollIntoView({block:'nearest'});
@@ -269,13 +492,13 @@ login.onsubmit=async event=>{
  try{
   const a=await openArchive(candidate);
   setArchive(a);
-  show(pickId(),true);
   password=candidate;
+  show(...fromPath(),true);
   login.hidden=true;
   document.body.classList.remove('locked');
-  $('tools').hidden=$('workspace').hidden=false;
+  $('modes').hidden=$('tools').hidden=$('workspace').hidden=false;
  }catch(err){
-  $('loginError').textContent=message(err,candidate);
+  password='';$('loginError').textContent=message(err,candidate);
  }finally{
   enter.disabled=field.disabled=false;
   enter.textContent='Войти';
@@ -283,8 +506,9 @@ login.onsubmit=async event=>{
  }
 };
 function clearAccess(){
+ clearPhotos();
  password='';field.value='';
- $('tools').hidden=$('workspace').hidden=true;
+ $('modes').hidden=$('tools').hidden=$('workspace').hidden=true;
 }
 $('logout').onclick=()=>{
  if(busy||!discard())return;

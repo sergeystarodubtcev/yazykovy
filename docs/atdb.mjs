@@ -1,13 +1,21 @@
-// «Древо Жизни». Только данные, нужные для дерева. Книги, снимки и заметки
-// остаются в исходном файле. Ни URL, ни SQL от вызывающего кода не принимаются.
-const fields = new Map([[64,'f'], [65,'m'], [66,'n'], [67,'t'], [73,'j']]);
-const tables = {
-  Persons: ['id', 'sex'],
-  ValuesStr: ['rec_table', 'rec_id', 'f_id', 'vstr'],
-  EventDetails: ['e_id', 'er_id', 'p_id'],
+// «Древо Жизни». Фиксированный набор таблиц и полей, без путей,
+// служебных записей и истории редактирования.
+import {assemble} from './atdb-details.mjs';
+const required = {
+  Persons: ['id','sex'],
+  ValuesStr: ['rec_table','rec_id','f_id','vstr'],
+  EventDetails: ['e_id','er_id','p_id'],
   Events: ['id'],
-  ValuesLinks: ['rec_table', 'rec_id', 'f_id', 'vlink_id'],
-  ValuesDates: ['rec_table', 'rec_id', 'y']
+  ValuesLinks: ['rec_table','rec_id','f_id','vlink_id'],
+  ValuesDates: ['rec_table','rec_id','y']
+};
+const tables = {
+  ...required,
+  Events: [...required.Events,'et_id'],
+  ValuesDates: [...required.ValuesDates,'m','d','y2','m2','d2','type','calendar'],
+  SourceDetails: ['id','s_id','rec_table','rec_id'],
+  DocumentDetails: ['d_id','rec_table','rec_id'],
+  Documents: ['id','preview']
 };
 const wrongFormat = 'Нужен файл .atdb из программы «Древо Жизни».';
 const damaged = 'Файл .atdb повреждён или эта версия формата не поддерживается.';
@@ -32,80 +40,17 @@ function schema(records) {
     check(/^\s*[\["\x60]?id[\]"\x60]?\s+INTEGER\s+PRIMARY\s+KEY\b/i.test(body), wrongFormat);
     const cols = body.split(',').map(s => s.trim().match(/^[\["\x60]?(\w+)/)?.[1]?.toLowerCase());
     const indices = tables[name].map(k => cols.indexOf(k));
-    check(indices.every(j => j >= 0), wrongFormat);
+    if (required[name]) check(indices.slice(0,required[name].length).every(j => j >= 0), wrongFormat);
+    else if (indices.includes(-1)) continue;
     definitions.set(name, {root: id(root), indices});
   }
-  check(definitions.size === Object.keys(tables).length, wrongFormat);
+  check(Object.keys(required).every(k => definitions.has(k)), wrongFormat);
   return definitions;
-}
-
-function assemble(rows) {
-  const people = new Map(), places = new Map(), births = new Map(), events = new Map();
-  for (const [i,g] of rows('Persons')) {
-    check(!people.has(id(i)) && (g === 1 || g === 2), 'Проверьте номера и пол людей в файле.');
-    people.set(i, {i,g,p:[],s:[]});
-    check(people.size <= 100000, 'Файл содержит более 100 000 персон.');
-  }
-  check(people.size, 'В файле нет персон.');
-  for (const [table,i,field,value] of rows('ValuesStr')) {
-    if (!(table === 13 && fields.has(field) || table === 14 && field === 93)) continue;
-    if (value == null) continue;
-    check(typeof value === 'string' && value.length <= 500 && !/[\x00-\x08\x0e-\x1f]/.test(value));
-    const text = value.trim();
-    if (!text) continue;
-    if (table === 14) places.set(id(i), text);
-    else {
-      check(people.has(i));
-      people.get(i)[fields.get(field)] = text;
-    }
-  }
-  for (const [e] of rows('Events')) {
-    check(!events.has(id(e)) && events.size < 500000);
-    events.set(e, null);
-  }
-  for (const [e,role,p] of rows('EventDetails')) {
-    if (![1,2,3,5,6].includes(role)) continue;
-    check(people.has(p) && events.has(e), 'Нет записи об участнике семейного события.');
-    const group = events.get(e) ?? [];
-    check(!group[role], 'В одном событии повторяются роли участников.');
-    group[role] = p;
-    events.set(e, group);
-  }
-  // Для детей сохраняется порядок «отец, мать», для браков — порядок событий.
-  for (const [e,group] of events) {
-    if (!group) continue;
-    const [,child,father,mother,,husband,wife] = group;
-    if (child) {
-      const person = people.get(child);
-      births.set(e, person);
-      for (const p of [father,mother]) if (p) {
-        check(child !== p && !person.p.includes(p) && person.p.length < 2,
-          'Проверьте родительские связи в файле.');
-        person.p.push(p);
-      }
-    }
-    if (husband && wife) {
-      check(husband !== wife, 'В браке дважды указан один человек.');
-      people.get(husband).s.push(wife);
-      people.get(wife).s.push(husband);
-    }
-  }
-  for (const [table,e,field,place] of rows('ValuesLinks')) {
-    if (table === 7 && field === 28 && births.has(e) && places.has(place))
-      births.get(e).l = places.get(place);
-  }
-  for (const [table,e,year] of rows('ValuesDates')) {
-    if (table === 7 && births.has(e) && year) {
-      check(Number.isInteger(year) && year > 0 && year <= 2100, 'Проверьте век рождения.');
-      births.get(e).c = Math.ceil(year / 100);
-    }
-  }
-  return Array.from(people.values());
 }
 
 // Node 24 не открывает SQLite непосредственно из Uint8Array. Временная копия
 // создаётся вне сайта с закрытыми правами и удаляется также при ошибке чтения.
-async function nativeRead(bytes) {
+async function nativeRead(bytes,pictures) {
   const {DatabaseSync} = await import('node:sqlite');
   const fs = await import('node:fs');
   const {join} = await import('node:path');
@@ -123,9 +68,13 @@ async function nativeRead(bytes) {
       stmt.setReturnArrays(true);
       return stmt.iterate();
     }
-    schema(select('SELECT name,type,rootpage,sql FROM main.sqlite_schema'));
+    const defs = schema(select('SELECT name,type,rootpage,sql FROM main.sqlite_schema'));
     // Только локальные константы из tables. NOT INDEXED исключает индексы из файла.
-    return assemble(name => select('SELECT '+tables[name].join(',')+' FROM main.'+name+' NOT INDEXED'));
+    return assemble(name => {
+      if (!defs.has(name)) return [];
+      const cols = tables[name].map((k,j) => defs.get(name).indices[j] < 0 ? 'NULL' : k);
+      return select('SELECT '+cols.join(',')+' FROM main.'+name+' NOT INDEXED');
+    },pictures,check,id);
   } finally {
     try { db?.close(); }
     finally {
@@ -137,7 +86,7 @@ async function nativeRead(bytes) {
 
 // Браузер: обход только табличных B-деревьев SQLite 3 без SQL-движка,
 // зависимостей и сетевых запросов. Поддерживаются страницы переполнения.
-function browserRead(bytes, file, size) {
+function browserRead(bytes, file, size, pictures) {
   const usable = size - file.getUint8(20);
   const encoding = [null,'utf-8','utf-16le','utf-16be'][file.getUint32(56)];
   check(usable >= 480 && encoding);
@@ -205,8 +154,9 @@ function browserRead(bytes, file, size) {
           result[dest] = v;
         } else if (type === 8 || type === 9) result[dest] = type-8;
         else {
-          check(type >= 13 && type%2 === 1);
-          result[dest] = decoder.decode(new Uint8Array(view.buffer,view.byteOffset+offset,n));
+          check(type >= 12);
+          const data = new Uint8Array(view.buffer,view.byteOffset+offset,n);
+          result[dest] = type%2 === 1 ? decoder.decode(data) : data.slice();
         }
       }
       offset += n;
@@ -241,12 +191,13 @@ function browserRead(bytes, file, size) {
   }
   const defs = schema(scan(1,[1,0,3,4]));
   return assemble(name => {
+    if (!defs.has(name)) return [];
     const {root,indices} = defs.get(name);
     return scan(root,indices);
-  });
+  },pictures,check,id);
 }
 
-export async function readAtdb(bytes) {
+async function read(bytes,pictures) {
   try {
     check(bytes instanceof Uint8Array && bytes.length >= 512, wrongFormat);
     check(bytes.length <= 256*1024*1024, 'Выберите файл .atdb размером до 256 МБ.');
@@ -255,10 +206,13 @@ export async function readAtdb(bytes) {
     const size = file.getUint16(16) === 1 ? 65536 : file.getUint16(16);
     check(size >= 512 && !(size & (size-1)) && bytes.length%size === 0);
     check(file.getUint32(28) <= bytes.length/size);
-    if (globalThis.process?.versions?.node) return await nativeRead(bytes);
-    return browserRead(bytes,file,size);
+    if (globalThis.process?.versions?.node) return await nativeRead(bytes,pictures);
+    return browserRead(bytes,file,size,pictures);
   } catch (error) {
     if (error instanceof ImportError) throw error;
     throw new ImportError(damaged);
   }
 }
+
+export async function readAtdb(bytes) { return read(bytes,false); }
+export async function readPictures(bytes) { return read(bytes,true); }

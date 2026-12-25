@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self' https://yazykovy-archive.afloatgeranium256.chatgpt.site; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: https://yazykovy-archive.afloatgeranium256.chatgpt.site; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self' https://yazykovy-archive.afloatgeranium256.chatgpt.site; base-uri 'none'; form-action 'none'">
 <title>Языковы · Родословная</title>
 <style>
 :root{--ink:#193e36;--muted:#626954;--russet:#974629;--brass:#a9793d;--paper:#f6f1e5;--thin:#cfc5ac;--pale:#e4dbc5;--sand:#ece4d1;--leaves:#4a7058;--serif:Georgia,"Times New Roman",serif;--sans:"Segoe UI",Arial,sans-serif}
@@ -301,6 +301,8 @@ details{break-inside:auto}.house,.branch,.story,.record,.entry{break-inside:avoi
 .kin-separate h2{text-align:center;font-size:23px}
 @media(max-width:630px){.kin-next.separate,.kin-next.additional{grid-template-columns:1fr}}
 </style>
+<link rel="stylesheet" href="./rich.css">
+<link rel="stylesheet" href="./view.css">
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
 <defs>
@@ -379,6 +381,7 @@ details{break-inside:auto}.house,.branch,.story,.record,.entry{break-inside:avoi
 <nav class="topnav" aria-label="Разделы">
 <button data-tab="tree" data-go="p-726">Древо</button>
 <button data-tab="all" data-go="all">Общая схема</button>
+<button data-tab="families" data-go="families">Фамилии</button>
 <button data-tab="starodubtsev" data-go="starodubtsev">Стародубцевы</button>
 <button data-tab="index" data-go="index">Поколения</button>
 <button data-tab="stories" data-go="stories">Истории</button>
@@ -386,43 +389,58 @@ details{break-inside:auto}.house,.branch,.story,.record,.entry{break-inside:avoi
 <div class="site-tools"><a href="./admin.html" class="manage">Управление</a><button class="find" id="find" aria-label="Найти человека" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#loupe"/></svg>Найти человека</button></div>
 </header>
 <main id="content" tabindex="-1" style="outline:none"><div class="status" role="status">Загружаем семейный архив…<noscript>Для просмотра включите JavaScript.</noscript></div></main>
-<footer><span>По материалам семейного архива Языковых. Век рождения указан по семейной базе, если он известен.</span><button data-go="p-726"><svg class="ic" aria-hidden="true"><use href="#bud"/></svg>К началу древа</button></footer>
+<footer><span>По материалам семейного архива Языковых. Даты и места приведены по семейным записям.</span><button data-go="p-726"><svg class="ic" aria-hidden="true"><use href="#bud"/></svg>К началу древа</button></footer>
 </div>
 <dialog id="search" aria-labelledby="searchtitle">
 <div class="searchhead"><h2 id="searchtitle">Поиск по родословной</h2><button class="close" aria-label="Закрыть" id="close"><svg class="ic" aria-hidden="true"><use href="#cross"/></svg></button></div>
+<div class="search-tabs" role="group" aria-label="Область поиска">
+<button data-mode="people" aria-pressed="true">Люди</button>
+<button data-mode="families" aria-pressed="false">Фамилии</button>
+</div>
 <label class="field"><svg class="ic" aria-hidden="true"><use href="#loupe"/></svg>
 <input type="search" id="term" autocomplete="off" spellcheck="false" aria-label="Имя, фамилия или место рождения" placeholder="Имя, фамилия или место рождения" autofocus></label>
+<div id="lifeFilters">
+<fieldset class="year-range"><legend>Год рождения</legend>
+<input id="bornFrom" aria-label="Год рождения от" inputmode="numeric" maxlength="4" placeholder="от"><span>–</span>
+<input id="bornTo" aria-label="Год рождения до" inputmode="numeric" maxlength="4" placeholder="до">
+</fieldset>
+<fieldset class="year-range"><legend>Год смерти</legend>
+<input id="diedFrom" aria-label="Год смерти от" inputmode="numeric" maxlength="4" placeholder="от"><span>–</span>
+<input id="diedTo" aria-label="Год смерти до" inputmode="numeric" maxlength="4" placeholder="до">
+</fieldset>
+<button id="resetYears" hidden>Сбросить годы</button></div>
 <div id="summary" role="status" aria-live="polite"></div>
 <div id="results"></div>
 </dialog>
+<dialog id="photoViewer" aria-labelledby="pictureTitle">
+<div class="viewer-top"><span id="pictureCount"></span><a id="fullPhoto" target="_blank" rel="noopener noreferrer">Открыть оригинал</a>
+<button id="closePhoto" aria-label="Закрыть просмотр"><svg class="ic" aria-hidden="true"><use href="#cross"/></svg></button></div>
+<div class="viewer-center"><img id="largePicture" alt=""></div>
+<div class="viewer-bottom"><button id="previousPhoto" aria-label="Предыдущее фото"><svg class="ic" aria-hidden="true"><use href="#backIcon"/></svg></button>
+<p id="pictureTitle" aria-live="polite"></p><button id="nextPhoto" aria-label="Следующее фото"><svg class="ic" aria-hidden="true"><use href="#arrow"/></svg></button></div>
+</dialog>
 <script type="module">
+import {createView} from './view.mjs';
 import {materialize} from './family.mjs';
 
 const Q = selector => document.querySelector(selector);
 const main=Q('#content'),dialog=Q('#search'),term=Q('#term'),hits=Q('#results');
 
-try {
-  let archive;
-  try {
-   const {fetchArchive}=await import('./transport.mjs');
-   archive=await fetchArchive();
-  } catch {
-   const response=await fetch('./archive.json',{cache:'no-store'});
-   if(!response.ok)throw new Error('Не удалось получить семейный архив.');
-   archive=await response.json();
-   const note=document.createElement('p');
-   note.className='status';
-   note.textContent='Показана резервная копия. Последние изменения могут быть недоступны.';
-   main.before(note);
-  }
+async function loadArchive(){
+ try {
+  const {fetchArchive}=await import('./transport.mjs');
+  const archive=await fetchArchive();
   const people=materialize(archive);
-  start(people);
-} catch(error) {
+  start(people,archive);
+ } catch(error) {
   console.error(error);
-  main.innerHTML='<div class="status" role="alert">Семейный архив не загрузился.<a href="./index.html">Повторить загрузку</a></div>';
+  main.innerHTML='<div class="status" role="alert">Семейный архив не загрузился.<button id="reloadArchive" class="more-bio" style="width:auto;margin:18px auto">Повторить загрузку</button></div>';
+  Q('#reloadArchive').onclick=()=>location.reload();
+ }
 }
+await loadArchive();
 
-function start(people) {
+function start(people,archive) {
 const root=726;
 const positiveID=i=>Number.isSafeInteger(i)&&i>0;
 const P=Object.fromEntries(people.map(p=>[p.i,p]));
@@ -526,13 +544,10 @@ function renderStories(){
 }
 function relGroup(label,arr){return arr.length?'<section class="rels"><h3 class="kicker">'+label+'</h3>'+arr.map(relative).join('')+'</section>':''}
 function card(i){
- const p=P[i],maiden=p.m&&p.f?'Урождённая '+esc(p.m):'';
- const born=p.g===1?'Родился':'Родилась';
- const attrs=[p.c?born+' в '+roman(p.c)+' веке':'',p.l?'Место рождения — '+esc(p.l):'',p.j?esc(p.j[0].toUpperCase()+p.j.slice(1)):'',p.r?'Совпадение ФИО, '+tag(p):''];
- const record=attrs.some(Boolean)?'<div class="details">'+attrs.filter(Boolean).map(s=>'<p>'+s+'</p>').join('')+'</div>':'';
+ const p=P[i];
  const title=i===root?'Начало древа':p.a?'Ветвь Языковых':'Семейный архив';
  const rel=relGroup(p.p.length>1?(i===659?'Родители по записи о рождении':'Родители'):p.p.length===1?(P[p.p[0]].g===1?'Отец':'Мать'):'',p.p)+relGroup(p.s.length>1?'Браки':p.g===1?'Супруга':'Супруг',p.s)+relGroup('Дети',p.k);
- return '<aside class="record" aria-label="Сведения о человеке"><div><div class="kicker">'+title+'</div><h2>'+full(i)+'</h2>'+(maiden?'<p class="sub">'+maiden+'</p>':'')+record+'<a href="./admin.html#'+i+'" class="edit">Редактировать карточку</a>'+rel+familyLinks(i)+'</div>'+story(i)+'</aside>';
+ return '<aside class="record" aria-label="Сведения о человеке"><div class="record-main">'+view.identity(p,title)+'<div class="relations">'+rel+familyLinks(i)+'</div></div>'+story(i)+'</aside>';
 }
 function leaf(i){
  const p=P[i],extra=combine([p.f&&p.m?'урожд. '+esc(p.m):'',tag(p)],' · ');
@@ -556,7 +571,7 @@ function trails(i){
 function showTree(i){
  const p=P[i],k=p.k;
  const chart='<section class="tree" aria-label="Дерево потомков"><div class="chart"><div class="crown">'+art('palm','sprig')+art('palm','sprig flip')+'<div class="crownBox"><span class="kicker">'+(gen(p)||'Семейный архив')+'</span><h1>'+full(i)+'</h1>'+(p.c?'<div class="when">'+era(p)+'</div>':'')+'</div></div>'+(k.length?'<svg class="links" aria-hidden="true"></svg><div class="branches '+(k.length===1?'solo':k.length>2?'long':'')+'">'+k.map(branch).join('')+'</div>':related(i))+'</div>'+(k.length?'<div class="legend"><span>'+ic('bud')+'Выберите имя, чтобы открыть ветвь</span>'+(p.a?'<button data-go="index-'+Math.min(generationCount,p.a+1)+'">Роспись поколений</button>':'')+'</div>':'')+'</section>';
- main.innerHTML=trails(i)+'<div class="layout">'+chart+card(i)+'</div>';
+ main.innerHTML=trails(i)+'<div class="layout">'+chart+card(i)+view.chronicle(p)+'</div>';
  if(Q('#back'))Q('#back').onclick=()=>history.back();
  if(k.length)drawLinks();
 }
@@ -742,6 +757,8 @@ function readLocation(){
  const legacy=location.hash.match(/^#(p|all)-1384$/);
  if(legacy&&!P[1384]&&P[1000000001])history.replaceState(history.state,'','#'+legacy[1]+'-1000000001');
  const s=location.hash.slice(1),m=s.match(/^p-(\d+)$/),g=s.match(/^index(?:-(\d+))?$/);
+ if(s==='families')return ['families',null];
+ if(s.startsWith('family-'))return ['families',s.slice(7)];
  if(m&&P[+m[1]])return ['tree',+m[1]];
  if(g)return ['index',Math.min(generationCount,+g[1]||0)];
  if(s==='starodubtsev')return ['starodubtsev',659]; const all=s.match(/^all(?:-(\d+))?$/); if(all)return ['all',P[+all[1]]?.a?+all[1]:root]; if(s==='stories')return ['stories',0];
@@ -751,9 +768,10 @@ let selected=root;
 function render(back=false){
  const [tab,id]=readLocation();
  document.querySelectorAll('[data-tab]').forEach(b=>{if(b.dataset.tab===tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
- if(tab==='tree'){selected=id;showTree(id)}else if(tab==='index')showIndex(id);else if(tab==='starodubtsev')showStar();else if(tab==='all')showAll(id);else renderStories();
+ if(tab==='tree'){selected=id;showTree(id)}else if(tab==='families'){if(id)view.renderFamily(id);else view.renderDirectory()}else if(tab==='index')showIndex(id);else if(tab==='starodubtsev')showStar();else if(tab==='all')showAll(id);else renderStories();
+ view.afterRender();
  Q('[data-tab="tree"]').dataset.go='p-'+selected;
- document.title=(tab==='tree'?rawName(selected):tab==='index'?'Все поколения':tab==='starodubtsev'?'Стародубцевы':tab==='all'?'Общая схема':'Истории')+' · Языковы';
+ document.title=(tab==='tree'?rawName(selected):tab==='families'?view.family(id)?.title||'Фамилии':tab==='index'?'Все поколения':tab==='starodubtsev'?'Стародубцевы':tab==='all'?'Общая схема':'Истории')+' · Языковы';
  main.focus({preventScroll:true});
  if(back&&history.state?.scroll!==undefined)window.scrollTo(0,history.state.scroll);
  else if(tab==='index'&&id)Q('#gen-'+id)?.scrollIntoView({block:'start'});
@@ -761,6 +779,7 @@ function render(back=false){
 }
 function go(s){
  if(dialog.open)dialog.close();
+ if(Q('#photoViewer').open)Q('#photoViewer').close();
  if(s===location.hash.slice(1)){window.scrollTo(0,0);return}
  history.replaceState({...history.state,scroll:window.scrollY,pan:Q('.window')?.savePan?.()},'');
  history.pushState({atlas:true},'','#'+s);
@@ -768,40 +787,16 @@ function go(s){
 }
 history.scrollRestoration='manual';
 document.addEventListener('click',e=>{let b=e.target.closest('[data-go]');if(b)go(b.dataset.go)});
-window.addEventListener('popstate',()=>render(true));
+window.addEventListener('popstate',()=>{
+ if(dialog.open)dialog.close();
+ if(Q('#photoViewer').open)Q('#photoViewer').close();
+ render(true);
+});
 const repaint=new ResizeObserver(()=>{drawLinks();updateKin()});repaint.observe(main);
 window.addEventListener('resize',drawLinks);
 window.addEventListener('beforeprint',drawLinks);
 function norm(s){return s.toLocaleLowerCase('ru').replaceAll('ё','е').replace(/[.,()]/g,' ').replace(/\s+/g,' ').trim()}
-const terms=people.map(p=>[p,norm(combine([p.n,p.t,p.f,p.m,p.l,p.i===724?'Никифор Микишка Микифорко':p.i===727?'Федос Федоска':p.i===180?'Алимпей':p.i===725?'Оксен':!p.n?'Имя неизвестно':'']))]);
-let current=-1;
-function hit(i){
- const p=P[i],q=combine([gen(p),era(p),esc(p.l),tag(p)],' · ');
- const extra=p.r&&p.p.length?'Родители — '+p.p.map(x=>full(x)).join(', '):'';
- return button(i,'hit','<span>'+full(i,true)+(q?'<small>'+q+'</small>':'')+(extra?'<small>'+extra+'</small>':'')+'</span>'+ic('next'));
-}
-function search(){
- const v=norm(term.value);let rows;
- if(v){
-  const words=v.split(' ');
-  rows=terms.filter(([,s])=>words.every(w=>s.includes(w))).map(([p,s])=>[p.i,(p.a?20:0)+(s.startsWith(v)?30:0)+words.reduce((n,w)=>n+(s.split(' ').includes(w)?15:0),0)]).sort((a,b)=>b[1]-a[1]).map(x=>x[0]);
- }else rows=[726,724,727,310,188,180,176,108,105,28,2,1,3,650].filter(i=>P[i]);
- Q('#summary').textContent=v?'Найдено — '+plural(rows.length,'запись','записи','записей'):'В архиве '+plural(people.length,'запись','записи','записей')+'. Несколько имён из древа Языковых';
- hits.innerHTML=rows.length?rows.map(hit).join(''):'<p class="empty">Попробуйте часть фамилии или другое написание имени.</p>';
- current=-1;hits.scrollTop=0;
-}
-Q('#find').onclick=()=>{term.value='';search();dialog.showModal();term.focus()};
-Q('#close').onclick=()=>dialog.close();
-dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()}});
-term.addEventListener('input',search);
-term.addEventListener('keydown',e=>{
- if(!hits.querySelector('.hit'))return;
- if(e.key==='Enter'){e.preventDefault();hits.children[Math.max(0,current)]?.click();return}
- if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return;
- e.preventDefault();hits.children[current]?.classList.remove('active');
- current=Math.max(0,Math.min(hits.childElementCount-1,current+(e.key==='ArrowDown'?1:-1)));
- hits.children[current].classList.add('active');hits.children[current].scrollIntoView({block:'nearest'});
-});
+const view=createView({archive,people,P,main,rawName,full,norm,esc,count,plural,button,ic,art,era,gen,tag,go});
 render();
 }
 </script>

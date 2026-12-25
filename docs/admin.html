@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="./mark.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
@@ -67,6 +68,18 @@
   <div class="row"><h2 id="listTitle">Родственники</h2></div>
   <input id="search" type="search" placeholder="Поиск по ФИО, месту или номеру" aria-label="Найти родственника">
   <select id="filter" aria-label="Отобрать записи"></select>
+  <details id="constraints">
+   <summary>Ветвь и годы жизни<span id="applied"></span></summary>
+   <label>Ветвь<select id="chooseFamily"><option value="">Все фамилии</option></select></label>
+   <div class="byYear"><span>Рождение</span>
+    <input type="text" inputmode="numeric" maxlength="4" placeholder="с года" aria-label="Год рождения от" id="bornAfter">
+    <input type="text" inputmode="numeric" maxlength="4" placeholder="по год" aria-label="Год рождения до" id="bornBefore">
+    <span>Смерть</span>
+    <input type="text" inputmode="numeric" maxlength="4" placeholder="с года" aria-label="Год смерти от" id="diedAfter">
+    <input type="text" inputmode="numeric" maxlength="4" placeholder="по год" aria-label="Год смерти до" id="diedBefore">
+   </div>
+   <button id="clearConstraints" type="button" class="danger">Сбросить ветвь и годы</button>
+  </details>
   <div class="row tiny"><span id="amount" role="status"></span><button id="toggle">Показать список</button></div>
   <div id="results" class="list"></div>
  </aside>

@@ -56,6 +56,28 @@ function batches(pending,auth){
  return result;
 }
 
+// Each edited group wins only within that group. A correction to one source
+// should not freeze an unrelated marriage or a newly added life event.
+function reconcileGroups(before,after){
+ const originals=new Map(before.base.map(p=>[p.i,p.extra||{}]));
+ for(const p of after.base){
+  const patch=after.edits[p.i];
+  if(!patch||!Object.hasOwn(patch,'extra'))continue;
+  const previous=originals.get(p.i)||{},current=p.extra||{},edited=patch.extra||{};
+  const merged={...edited};
+  for(const name of new Set([...Object.keys(previous),...Object.keys(current)])){
+   const oldLines=previous[name]||[],lines=current[name]||[],custom=edited[name]||[];
+   if(JSON.stringify(oldLines)===JSON.stringify(custom)){
+    if(lines.length)merged[name]=lines;else delete merged[name];
+   }else if(custom.length&&oldLines.every(s=>lines.includes(s))){
+    const additions=lines.filter(s=>!oldLines.includes(s)&&!custom.includes(s));
+    if(additions.length)merged[name]=[...custom,...additions];
+   }
+  }
+  patch.extra=Object.keys(merged).length?merged:null;
+ }
+}
+
 export async function importAtdbBytes(archive,bytes,{auth,progress=()=>{},checkOnly=false}={}){
  const [{readAtdb,readPictures},{mergeImport,referencedPhotos}]=await Promise.all([import('./atdb.mjs'),import('./family.mjs')]);
  progress('Читаем родословную…');
@@ -80,6 +102,7 @@ export async function importAtdbBytes(archive,bytes,{auth,progress=()=>{},checkO
  const result=mergeImport(archive,rows);
  if(result.retained>Math.max(20,archive.base.length*.1))
   throw Error('В файле слишком много пропусков. Проверьте, что выбрана полная база Языковых.');
+ reconcileGroups(archive,result.archive);
  result.archive.schema=2;
  if(!checkOnly&&pending.size){
   if(!auth?.password&&!auth?.key)throw Error('Сначала войдите в редактор.');

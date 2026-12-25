@@ -113,3 +113,15 @@ test('Файл с несовместимыми записями или боль�
  await assert.rejects(importAtdbBytes(archive,bytes,{auth:{key:'test'}}),/Нумерация/);
  assert.equal(network.mock.callCount(),0);
 });
+
+test('Изменение одной группы не мешает загрузке новых данных из других разделов',async()=>{
+ const bytes=fixture(2);
+ const fresh=initialize(await readAtdb(bytes));
+ const expected=fresh.base.find(p=>p.i===726).extra;
+ assert.ok(Object.keys(expected).length);
+ const archive=structuredClone(fresh);
+ archive.base.find(p=>p.i===726).extra={Служба:['В архиве']};
+ archive.edits[726]={extra:{Служба:['Ручное уточнение']}};
+ const result=await importAtdbBytes(archive,bytes,{checkOnly:true});
+ assert.deepEqual(result.archive.edits[726].extra,{Служба:['Ручное уточнение'],...expected});
+});

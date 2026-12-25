@@ -60,6 +60,9 @@ function setArchive(a){
  people=all.map(p=>({id:p.i,item:p,title:name(p),note:brief(p),text:norm(join([p.f,p.m,p.n,p.t,p.l,p.j]))}))
   .sort((a,b)=>a.title.localeCompare(b.title,'ru')||a.id-b.id);
  families=branches(a,all).map(p=>({id:p.id,item:p,title:p.title,note:join([count(p.members.length),'чел.',p.pinned&&' · Закреплено',p.hidden&&' · Скрыто']),text:norm(join([p.title,...p.surnames]))}));
+ const selected=$('chooseFamily').value;
+ $('chooseFamily').replaceChildren(new Option('Все фамилии',''),...[...families].sort((a,b)=>a.title.localeCompare(b.title,'ru')).map(f=>new Option(f.title,f.id)));
+ if(families.some(f=>f.id===selected))$('chooseFamily').value=selected;
  keys=visibilityKeys(all,a);
  const names=[...new Set(all.flatMap(p=>[p.f,p.m]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
  $('surnameChoices').replaceChildren(...names.map(n=>new Option(n,n)));
@@ -93,10 +96,25 @@ function renderList(pick=false){
  const terms=norm($(pick?'pickSearch':'search').value).split(/\s+/).filter(Boolean);
  const exclude=new Set(!pick?[]:isFamily()?links[pickType]:[active,...links.p,...links.s]);
  const items=pick||isPerson()?people:families;
- const list=items.filter(({id,text,item})=>!exclude.has(id)&&(pick||matches(item,$('filter').value))&&terms.every(s=>/^#?\d+$/.test(s)?String(id)===s.replace('#',''):text.includes(s)));
+ const constrained=!pick&&isPerson();
+ const years=constrained?yearInputs.map(el=>el.value.trim()):[];
+ const [b1,b2,d1,d2]=years.map(Number);
+ const family=constrained&&$('chooseFamily').value;
+ const subset=family?new Set(families.find(f=>f.id===family)?.item.members):null;
+ const activeFilters=years.some(Boolean)||!!family;
+ if(constrained)$('applied').textContent=activeFilters?' · выбрано':'';
+ const invalid=years.some(s=>s&&!/^[1-9]\d{0,3}$/.test(s))||(b2&&b1>b2)||(d2&&d1>d2);
+ if(invalid){el.replaceChildren();$('amount').textContent='Проверьте годы и порядок границ.';return}
+ function period(date,from,to){
+  if(!from&&!to)return true;
+  const year=Number(date?.match(/(?:^|\D)([1-9]\d{3})(?!\d)/u)?.[1]);
+  return year&&(!from||year>=from)&&(!to||year<=to);
+ }
+ const inRange=({id,item})=>!activeFilters||((!subset||subset.has(id))&&period(item.b,b1,b2)&&period(item.death,d1,d2));
+ const list=items.filter(inRange).filter(({id,text,item})=>!exclude.has(id)&&(pick||matches(item,$('filter').value))&&terms.every(s=>/^#?\d+$/.test(s)?String(id)===s.replace('#',''):text.includes(s)));
  el.replaceChildren();el.scrollTop=0;
  if(!pick){
-  $('amount').textContent=terms.length||$('filter').value?'Найдено '+count(list.length)+' из '+count(items.length):'Всего записей — '+count(items.length);
+  $('amount').textContent=activeFilters||terms.length||$('filter').value?'Найдено '+count(list.length)+' из '+count(items.length):'Всего записей — '+count(items.length);
   const index=list.findIndex(p=>p.id===active);
   if(!terms.length&&index>0)list.unshift(...list.splice(index,1));
  }
@@ -130,7 +148,14 @@ $('search').oninput=()=>{toggle(true);renderList()};
 $('search').onfocus=()=>toggle(true);
 $('pickSearch').oninput=()=>renderList(true);
 
-$('filter').onchange=()=>{toggle(true);renderList()};
+const yearInputs=['bornAfter','bornBefore','diedAfter','diedBefore'].map($);
+function updateSearch(){toggle(true);renderList()}
+$('filter').onchange=$('chooseFamily').onchange=updateSearch;
+for(const el of yearInputs)el.oninput=updateSearch;
+$('clearConstraints').onclick=()=>{
+ for(const el of yearInputs)el.value='';
+ $('chooseFamily').value='';updateSearch();
+};
 $('create').onclick=()=>go(mode,isPerson()?0:'');
 function variants(){
  return [...new Set($('surnames').value.split(/[,;\n]/u).map(s=>s.trim()).filter(Boolean))];
@@ -240,6 +265,7 @@ function setupScope(next){
  tabs.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
  $('catalog').hidden=$('create').hidden=mode==='visibility';
  $('workspace').classList.toggle('settings',mode==='visibility');
+ $('constraints').hidden=!isPerson();
  $('personView').hidden=!isPerson();
  $('familyView').hidden=!isFamily();
  $('visibilityView').hidden=mode!=='visibility';

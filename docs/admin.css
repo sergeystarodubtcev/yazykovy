@@ -240,3 +240,11 @@ input[type=checkbox]{width:20px;height:20px;flex:none;margin:0;accent-color:var(
  .form-actions{gap:7px}
  #facts .fields label:nth-child(7),#facts .fields label:nth-child(8),#facts .fields label:nth-child(9){grid-column:1/-1}
 }
+#constraints{padding:0 0 11px;margin:0 0 12px;border-bottom:1px solid #d6cbb2;font-size:14px}
+#constraints summary{cursor:pointer;color:var(--green);font-weight:600}
+#constraints #applied{color:var(--red)}
+#constraints label{display:grid;gap:4px;padding-top:12px}
+#constraints :is(input,select){min-width:0;margin:0;font-size:14px;padding:7px;min-height:36px}
+#constraints .byYear{display:grid;grid-template-columns:78px repeat(2,minmax(0,1fr));align-items:center;gap:6px;margin:9px 0}
+#constraints button{padding:4px 0;font-size:13px}
+@media(max-width:780px){#constraints :is(input,select){font-size:16px}}

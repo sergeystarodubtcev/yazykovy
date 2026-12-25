@@ -84,7 +84,7 @@ function setup(){
  const inbox=()=>ok('feedback-inbox',{key});
  const receive=ids=>ok('feedback-receive',{key,ids});
  const archive=()=>ok('archive');
- return {key,password,call,ok,submit,status,inbox,receive,archive,archiveWrites,
+ return {key,password,call,ok,submit,status,inbox,receive,archive,archiveWrites,data,set,
   raceNextWrites,conflicts:()=>conflicts};
 }
 
@@ -217,4 +217,99 @@ test('Одновременная отправка, повтор и получе�
  assert.ok(!JSON.stringify(after).includes(secret));
  assert.ok(!JSON.stringify(await ok('login',{password})).includes(secret));
  assert.deepEqual(archiveWrites,[]);
+});
+
+test('История доступна всем вошедшим редакторам, ответ отправляет только владелец',async()=>{
+ const {submit,call,ok,key,password,receive,archive,archiveWrites}=setup();
+ const id=randomUUID(),text='Исправить источник',context='#123';
+ const first=await submit(id,text,context);
+ const report={id,text:'Источник исправлен',links:[{label:'Посмотреть',hash:'#stories-nevzorovy'}]};
+ for(const [path,payload] of [
+  ['feedback-history',{password}],['feedback-report',{key,...report}],['feedback-read',{password,ids:[id]}]
+ ]){
+  assert.equal((await call(path)).status,404);
+  assert.equal((await call(path,payload,'https://other.example')).status,403);
+  assert.equal((await call(path,{})).status,path==='feedback-report'?403:401);
+ }
+ const history=()=>ok('feedback-history',{password});
+ assert.deepEqual(await history(),{items:[{...first,text,context,reply:null}],unread:0});
+ assert.equal((await call('feedback-report',{key,...report})).status,404);
+ await receive([id]);
+ const saved=await history();
+ assert.equal(saved.items[0].text,text);
+ assert.ok(saved.items[0].receivedAt);
+ assert.equal((await call('feedback-report',{password,...report})).status,403);
+ for(const hash of ['https://outside.test','javascript:alert(1)','#stories/../private','#<bad>']){
+  assert.equal((await call('feedback-report',{key,...report,links:[{hash,label:'текст'}]})).status,422);
+ }
+ const result=await ok('feedback-report',{key,...report});
+ assert.equal(result.unread,1);
+ assert.equal(result.item.reply.readAt,null);
+ assert.deepEqual(result.item.reply.links,report.links);
+ assert.deepEqual((await history()).items,[result.item]);
+ assert.equal((await history()).unread,1);
+ assert.equal((await ok('feedback-read',{password,ids:[id]})).unread,0);
+ const retry=await ok('feedback-report',{key,...report});
+ assert.equal(retry.unread,0);
+ assert.ok(retry.item.reply.readAt);
+ assert.equal(retry.item.reply.createdAt,result.item.reply.createdAt);
+ assert.equal((await call('feedback-report',{key,...report,text:'Замена ответа'})).status,409);
+ assert.equal((await call('feedback-report',{key,...report,restoreText:'Замена заявки'})).status,409);
+ for(const snapshot of [await archive(),await ok('login',{password})]){
+  assert.ok(!JSON.stringify(snapshot).includes(text));
+  assert.ok(!JSON.stringify(snapshot).includes(report.text));
+ }
+ assert.deepEqual(archiveWrites,[]);
+});
+
+test('Старые квитанции восстанавливаются по их номеру без повторной постановки в очередь',async()=>{
+ const {set,ok,key,password,inbox,raceNextWrites}=setup();
+ const ids=[randomUUID(),randomUUID()];
+ const receipts=ids.map(id=>({id,createdAt:'2026-01-01T10:00:00.000Z',receivedAt:'2026-01-02T10:00:00.000Z'}));
+ set('private/editor-feedback-v1',JSON.stringify({pending:[],receipts}));
+ const history=()=>ok('feedback-history',{password});
+ assert.equal((await history()).items[0].text,'');
+ raceNextWrites();
+ await Promise.all(ids.map((id,i)=>ok('feedback-report',{key,id,text:'Готово '+i,restoreText:'Заявка '+i})));
+ assert.deepEqual(await inbox(),{total:0,items:[]});
+ const {items,unread}=await history();
+ assert.equal(unread,2);
+ for(const [i,id] of ids.entries()){
+  const m=items.find(v=>v.id===id);
+  assert.equal(m.receivedAt,receipts[i].receivedAt);
+  assert.equal(m.createdAt,receipts[i].createdAt);
+  assert.equal(m.reply.text,'Готово '+i);
+  assert.equal(m.text,'Заявка '+i);
+ }
+ await ok('feedback-read',{password,ids:[ids[0]]});
+ assert.equal((await history()).unread,1);
+});
+
+test('Сеанс переживает перезагрузку. Выход, истечение срока и смена пароля отзывают доступ',async()=>{
+ const {set,data,ok,call,password,key}=setup();
+ const login=()=>ok('login',{password,remember:true});
+ const {session,expiresAt,archive}=await login();
+ assert.match(session,/^[a-f0-9]{64}$/);
+ assert.ok(expiresAt>Date.now());
+ assert.equal((await ok('login',{password})).session,undefined);
+ assert.ok(!JSON.stringify([...data.entries()]).includes(session));
+ assert.deepEqual((await ok('login',{session})).archive,archive);
+ assert.equal((await call('feedback-inbox',{session})).status,403);
+ assert.equal((await call('login',{session:password})).status,401);
+ assert.equal((await call('login',{session:key})).status,401);
+ const id=randomUUID();
+ await ok('feedback',{session,id,text:'Запись через сеанс'});
+ assert.equal((await ok('feedback-history',{session})).items[0].id,id);
+ const next=await login();
+ await ok('logout',{session});
+ assert.equal((await call('login',{session})).status,401);
+ assert.equal((await call('feedback-history',{session})).status,401);
+ assert.equal((await call('login',{session:next.session})).status,200);
+ const path='private/sessions/'+createHash('sha256').update(next.session).digest('hex');
+ const saved=JSON.parse(data.get(path).body);
+ set(path,JSON.stringify({...saved,expiresAt:Date.now()-1}));
+ assert.equal((await call('login',{session:next.session})).status,401);
+ const third=await login();
+ set('access',JSON.stringify({salt:'новая соль',digest:'x'.repeat(64)}));
+ assert.equal((await call('login',{session:third.session})).status,401);
 });

@@ -1,5 +1,6 @@
 import {branches} from './family.mjs';
 import {renderRich,photoUrl} from './rich.mjs';
+import {registerLinks} from './register.mjs';
 
 const ru = new Intl.Collator('ru', {sensitivity:'base',numeric:true});
 const byName=(a,b)=>ru.compare(a,b);
@@ -212,10 +213,13 @@ export function createView({archive,people,P,main,rawName,full,norm,esc,count,pl
   const roots=[...f.roots].sort((a,b)=>lineage(b).size-lineage(a).size||(records.get(a).b||Infinity)-(records.get(b).b||Infinity)||byName(rawName(a),rawName(b)));
   const artwork=imageURL(f.cover)?thumbnail(f.cover,f.title,'family-art'):art('village','land family-art');
   const lead=rich(f.body);
+  const extended=byId.get('greznevy');
+  const book=extended&&members.length&&f.surnames.some(n=>/^Грязн[ое]ва?$/iu.test(n))&&
+   members.every(i=>extended.members.includes(i))?'greznevy':f.id;
   main.innerHTML='<section class="page family-page"><button class="crumb" data-go="families">'+ic('backIcon')+'Все фамилии</button>'+
    '<header class="family-hero"><div><div class="kicker">Семейная ветвь · '+count(members.length)+'</div><h1>'+esc(f.title)+'</h1>'+
    (nameSet.size?'<p class="other-names">'+esc([...nameSet].join(', '))+'</p>':'')+
-   '<div class="family-tools"><button data-go="all-family-'+esc(key(f))+'">Показать на общей схеме '+ic('arrow')+'</button>'+
+   '<div class="family-tools"><button data-go="all-family-'+esc(key(f))+'">Показать на общей схеме '+ic('arrow')+'</button>'+registerLinks(book,ic)+
    (roots.length?'<button data-jump="branchHeads">Начала ветвей '+ic('arrow')+'</button>':'')+
    '<button data-jump="familyMembers">Все имена '+ic('arrow')+'</button></div><a class="edit" href="./admin.html#family-'+esc(key(f))+'">Редактировать раздел</a></div>'+artwork+'</header>'+
    (lead?'<div class="family-history">'+lead+'</div>':'')+

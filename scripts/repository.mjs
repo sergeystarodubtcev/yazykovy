@@ -45,3 +45,11 @@ export async function receiveRequests(ids){
  if(!Number.isSafeInteger(result?.received))throw Error('Получение не подтверждено.');
  return result;
 }
+export async function reportRequest({id,text,links,restoreText}){
+ const {item,unread}=await request('feedback-report',{key:syncKey(),id,text,links,restoreText});
+ if(item?.id!==id||!item?.reply||item.reply.text!==text.trim()||
+  (restoreText!==undefined&&item.text!==restoreText.trim())||!Number.isSafeInteger(unread)){
+  throw Error('Сервер не подтвердил публикацию отчёта.');
+ }
+ return {id,createdAt:item.reply.createdAt,unread,readAt:item.reply.readAt,hasOriginal:!!item.text,links:item.reply.links};
+}

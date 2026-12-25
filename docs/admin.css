@@ -79,6 +79,7 @@ dialog .list{max-height:min(53vh,460px)}
 #login button{width:100%;margin:20px auto 16px}
 #loginError:not(:empty){margin-top:14px;color:#923923;text-align:left;font-size:14px}
 #login a{font-size:14px}
+#login .session-note{margin-top:12px;font-size:13px;line-height:1.45;text-align:left;color:#64563d}
 #password{letter-spacing:.1em}
 #password::-ms-reveal{display:none}
 #logout{color:var(--red)}

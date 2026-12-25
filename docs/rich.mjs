@@ -1,4 +1,4 @@
-import {endpoint,request} from './transport.mjs';
+import {endpoint,request,authorization} from './transport.mjs';
 import {cleanRich,richTags,safeLink,photoId} from './family.mjs';
 const escape=s=>String(s??'').replace(/[<>&"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[k]);
 export const photoUrl=id=>photoId(id)?endpoint+'photo/'+id:'';
@@ -27,7 +27,7 @@ export async function hydratePhotos(root,password){
   if(!photoId(id))return;
   if(!pending.has(id)){
    const task=fetch(endpoint+'photo',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',
-    body:JSON.stringify({id,password}),credentials:'omit',redirect:'error',signal:AbortSignal.timeout(30000)})
+    body:JSON.stringify({id,...authorization(password)}),credentials:'omit',redirect:'error',signal:AbortSignal.timeout(30000)})
     .then(async r=>{if(!r.ok||!r.headers.get('Content-Type')?.startsWith('image/'))throw Error('Не удалось открыть снимок.');
      return URL.createObjectURL(await r.blob())})
     .catch(e=>{pending.delete(id);throw e});

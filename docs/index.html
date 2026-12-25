@@ -425,6 +425,7 @@ details{break-inside:auto}.house,.branch,.story,.record,.entry{break-inside:avoi
 <script type="module">
 import {createView} from './view.mjs';
 import {createAtlas} from './atlas.mjs';
+import {createRegisters} from './register.mjs';
 import {materialize} from './family.mjs';
 
 const Q = selector => document.querySelector(selector);
@@ -537,21 +538,12 @@ const tales=[
 [3,'XX век','Из Лаврова в Воронеж','Клавдия Сергеевна родилась в Малом Лаврове. В записях о рождении её детей Владимира и Татьяны местом рождения значится Воронеж.','По записям семейной базы.'],
 [650,'XX–XXI века','Продолжение ветви',continuation(),'По семейной базе и дополнению семьи.']
 ].filter(t=>P[t[0]]);
-const storyByID=new Map(tales.map(t=>[t[0],t]));
-function story(i,page=false){
- const t=storyByID.get(i);
- if(!t)return '';
- return '<article class="story">'+(i===root?art('village','land headland'):'')+'<div class="label">'+esc(t[1])+'</div><h3>'+esc(t[2])+'</h3><p>'+esc(t[3])+'</p><span class="source">'+esc(t[4])+'</span>'+(page?button(i,'go',full(i)+ic('arrow')):'<button class="go" data-go="stories">'+ic('book')+' Все истории</button>')+'</article>';
-}
-function renderStories(){
- main.innerHTML='<section class="page"><div class="kicker">Из семейного архива</div><h1>Истории Языковых</h1><p class="intro">От писцовых книг Козлова до семейных записей о Воронеже. Под каждой историей можно открыть ветвь её героя.</p><div class="stories">'+tales.map(t=>story(t[0],true)).join('')+'</div></section>';
-}
 function relGroup(label,arr){return arr.length?'<section class="rels"><h3 class="kicker">'+label+'</h3>'+arr.map(relative).join('')+'</section>':''}
 function card(i){
  const p=P[i];
  const title=i===root?'Начало древа':p.a?'Ветвь Языковых':'Семейный архив';
  const rel=relGroup(p.p.length>1?(i===659?'Родители по записи о рождении':'Родители'):p.p.length===1?(P[p.p[0]].g===1?'Отец':'Мать'):'',p.p)+relGroup(p.s.length>1?'Браки':p.g===1?'Супруга':'Супруг',p.s)+relGroup('Дети',p.k);
- return '<aside class="record" aria-label="Сведения о человеке"><div class="record-main">'+view.identity(p,title)+'<div class="relations">'+rel+familyLinks(i)+'</div></div>'+story(i)+'</aside>';
+ return '<aside class="record" aria-label="Сведения о человеке"><div class="record-main">'+view.identity(p,title)+'<div class="relations">'+rel+familyLinks(i)+'</div></div>'+registers.story(i)+'</aside>';
 }
 function leaf(i){
  const p=P[i],extra=combine([p.f&&p.m?'урожд. '+esc(p.m):'',tag(p)],' · ');
@@ -592,23 +584,6 @@ function drawLinks(){
   d='M'+x+' '+y+' Q'+[x,v,x-14,v].join(' ')+' H'+u;
  }
  lines.innerHTML='<path d="'+d+'"/>';
-}
-function indexperson(i){
- const p=P[i];
- return button(i,'entry','<span>'+full(i,true)+(p.r?' <small>· '+tag(p)+'</small>':'')+'</span><small>'+era(p)+'</small>'+ic('next'));
-}
-function genGroup(arr,n,open){
- const sets=new Map();
- for(const i of arr){const par=anchor(i);if(!sets.has(par))sets.set(par,[]);sets.get(par).push(i)}
- return '<details id="gen-'+n+'"'+(open?' open':'')+'><summary><span class="roman">'+roman(n)+'</span><span class="gen">'+(ordinals[n]||n+'-е')+' поколение</span><span class="count">'+count(arr.length)+'</span>'+ic('next')+'</summary><div class="genlist">'+[...sets].map(([par,children])=>'<div class="house">'+(par?'<h3>'+(P[par].g===1?'Отец':'Мать')+' — '+button(par,'',full(par))+'</h3>':'')+children.map(indexperson).join('')+'</div>').join('')+'</div></details>';
-}
-function showIndex(n){
- const open=history.state?.open;
- main.innerHTML='<section class="page"><div class="indexhead"><div><div class="kicker">Поколенная роспись</div><h1>От Кирея до наших дней</h1><p class="intro">Кирей Языков и его потомки — '+totalLabel+', '+generationLabel+'. Супругов и других родственников можно найти в карточках и через поиск по архиву.</p></div><div class="actions"><button id="openAll">Раскрыть всё</button><button id="closeAll">Свернуть всё</button></div></div>'+grouping.map((arr,j)=>j?genGroup(arr,j,open?open.includes(j):n?j===n:j<=3):'').join('')+'</section>';
- const set=[...main.querySelectorAll('details')];
- Q('#openAll').onclick=()=>set.forEach(el=>el.open=true);
- Q('#closeAll').onclick=()=>set.forEach(el=>el.open=false);
- set.forEach(el=>el.ontoggle=()=>{if(el.isConnected)history.replaceState({...history.state,open:set.map((item,j)=>item.open?j+1:0).filter(Boolean)},'')});
 }
 
 function jumpStar(){return '<button class="startLink" data-go="starodubtsev">'+ic('bud')+' Семья Евгения Стародубцева '+ic('arrow')+'</button>'}
@@ -759,18 +734,17 @@ function readLocation(){
  // Existing bookmarks predate the stable archive ID for Alexander Choporov.
  const legacy=location.hash.match(/^#(p|all|kirey)-1384$/);
  if(legacy&&!P[1384]&&P[1000000001])history.replaceState(history.state,'','#'+legacy[1]+'-1000000001');
- const s=location.hash.slice(1),m=s.match(/^p-(\d+)$/),g=s.match(/^index(?:-(\d+))?$/);
+ const s=location.hash.slice(1),m=s.match(/^p-(\d+)$/),book=registers.read(s);
  if(s==='families')return ['families',null];
  if(s.startsWith('family-'))return ['families',s.slice(7)];
  if(m&&P[+m[1]])return ['tree',+m[1]];
- if(g)return ['index',Math.min(generationCount,+g[1]||0)];
+ if(book)return book;
  if(s==='starodubtsev')return ['starodubtsev',659];
  const kirey=s.match(/^kirey(?:-(\d+))?$/);
  if(kirey)return ['kirey',descendants.has(+kirey[1])?+kirey[1]:root];
  const all=s.match(/^all(?:-(\d+))?$/);
  if(all)return ['all',P[+all[1]]?+all[1]:0,''];
  if(s.startsWith('all-family-'))return ['all',0,view.family(s.slice(11))?.id||''];
- if(s==='stories')return ['stories',0];
  return ['tree',root];
 }
 let selected=root;
@@ -780,14 +754,16 @@ function render(back=false){
  document.querySelectorAll('[data-tab]').forEach(b=>{if(b.dataset.tab===tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
  if(tab==='tree'){selected=id;showTree(id)}
  else if(tab==='families'){if(id)view.renderFamily(id);else view.renderDirectory()}
- else if(tab==='index')showIndex(id);
+ else if(tab==='index')registers.renderIndex(family,id);
  else if(tab==='starodubtsev')showStar();
  else if(tab==='kirey')showKirey(id);
  else if(tab==='all')atlas.render({person:id,family});
- else renderStories();
+ else registers.renderStories(family);
  view.afterRender();
  Q('[data-tab="tree"]').dataset.go='p-'+selected;
- document.title=(tab==='tree'?rawName(selected):tab==='families'?view.family(id)?.title||'Фамилии':tab==='index'?'Все поколения':tab==='starodubtsev'?'Стародубцевы':tab==='kirey'?'Потомки Кирея':tab==='all'?'Общая схема':'Истории')+' · Языковы';
+ const activeBook=tab==='index'||tab==='stories'?family:'yazykovy';
+ for(const section of ['index','stories'])Q('[data-tab="'+section+'"]').dataset.go=registers.route(section,activeBook);
+ document.title=(tab==='tree'?rawName(selected):tab==='families'?view.family(id)?.title||'Фамилии':tab==='starodubtsev'?'Стародубцевы':tab==='kirey'?'Потомки Кирея':tab==='all'?'Общая схема':registers.title(tab,family))+' · Языковы';
  main.focus({preventScroll:true});
  if(back&&history.state?.scroll!==undefined)window.scrollTo(0,history.state.scroll);
  else if(tab==='index'&&id)Q('#gen-'+id)?.scrollIntoView({block:'start'});
@@ -813,6 +789,7 @@ window.addEventListener('resize',drawLinks);
 window.addEventListener('beforeprint',drawLinks);
 function norm(s){return s.toLocaleLowerCase('ru').replaceAll('ё','е').replace(/[.,()]/g,' ').replace(/\s+/g,' ').trim()}
 const view=createView({archive,people,P,main,rawName,full,norm,esc,count,plural,button,ic,art,era,gen,tag,go});
+const registers=createRegisters({view,P,main,grouping,anchor,tales,ordinals,roman,esc,count,plural,button,ic,art,era,tag,full});
 const atlas=createAtlas({archive,people,P,main,rawName,full,norm,esc,count,plural,button,ic,art,era,gen,tag,go});
 render();
 }

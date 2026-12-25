@@ -43,9 +43,20 @@
   <use href="#twig"/><use href="#twig" transform="translate(248 0) scale(-1 1)"/>
   <path d="M124 17l6 9-6 9-6-9Z" fill="#ae7131"/>
  </svg>
- <nav id="tools" hidden><button id="backup" title="Скачать архив в формате JSON">Скачать JSON</button><button id="upload" class="outline">↑ Импорт .atdb</button><button id="logout">Выйти</button></nav>
+ <nav id="tools" hidden>
+  <button id="backup" title="Скачать архив в формате JSON" aria-label="Скачать архив в формате JSON"><span>Скачать </span>JSON</button>
+  <button id="upload" class="outline">↑ Импорт .atdb</button>
+  <button type="button" id="requestBell" title="Заявки и ответы" aria-label="Заявки и ответы" aria-haspopup="dialog" aria-controls="requestHistory">
+   <svg width="25" height="25" viewBox="0 0 28 28" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 5V4a2 2 0 0 1 4 0v1M6.5 12a7.5 7.5 0 1 1 15 0c0 3.9 1.1 5.2 2.4 6.8a1.3 1.3 0 0 1-1 2.2H5.1a1.3 1.3 0 0 1-1-2.2c1.3-1.6 2.4-2.9 2.4-6.8Z"/>
+    <path d="M10.8 23.2a3.5 3.5 0 0 0 6.4 0" stroke="#996825"/>
+   </svg>
+   <span id="requestBadge" aria-hidden="true" hidden></span>
+  </button>
+  <button id="logout">Выйти</button>
+ </nav>
 </header>
-<form id="login" autocomplete="off">
+<form id="login" autocomplete="off" hidden>
  <svg aria-hidden="true" viewBox="0 0 248 52">
   <use href="#twig"/><use href="#twig" transform="translate(248 0) scale(-1 1)"/>
   <path d="M124 17l6 9-6 9-6-9Z" fill="#ae7131"/>
@@ -53,6 +64,7 @@
  <small>Семейный архив</small>
  <h1>Вход в редактор</h1>
  <label>Пароль<input type="password" id="password" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" required autofocus></label>
+ <p class="session-note">Вход сохранится на 30 дней. На общем устройстве нажмите «Выйти» после работы.</p>
  <p id="loginError" role="alert"></p>
  <button class="primary" id="enter">Войти</button>
  <a href="./">Вернуться к дереву</a>
@@ -224,13 +236,28 @@
   <button class="primary" id="requestSubmit" disabled>Отправить заявку</button>
  </form>
  <p class="request-tip">Когда будете готовы, напишите <strong>«Забери заявки»</strong> в чате о родословной.</p>
- <div id="requestHistory" hidden>
-  <div class="row">
-   <h3>Последние заявки</h3>
-   <button id="refreshRequests" type="button">Проверить статус</button>
+ <button type="button" id="showRequestHistory" aria-haspopup="dialog" aria-controls="requestHistory">Все заявки и ответы <span id="requestNewCount"></span> →</button>
+</dialog>
+<dialog id="requestHistory" aria-labelledby="historyHeading">
+ <div class="history-head">
+  <div class="request-top">
+   <small>ChatGPT · Родословная</small>
+   <button type="button" id="closeHistory" aria-label="Закрыть историю заявок">✕</button>
   </div>
-  <p id="requestCheck" role="status"></p>
-  <ul id="requestList" aria-live="polite"></ul>
+  <h2 id="historyHeading">Заявки и ответы</h2>
+  <div class="row">
+   <span id="requestTotal" class="tiny" role="status"></span>
+   <button id="refreshRequests" type="button">Обновить</button>
+  </div>
+  <p id="requestCheck" role="alert" class="error"></p>
+ </div>
+ <div class="history-body" tabindex="0" role="region" aria-label="Заявки от новых к старым">
+  <p id="requestEmpty" hidden>Заявок пока нет. Здесь появятся ваши сообщения и ответы из чата о родословной.</p>
+  <ol id="requestList"></ol>
+ </div>
+ <div class="history-foot">
+  <button type="button" id="firstUnread" hidden>К новому ответу ↑</button>
+  <button type="button" id="newRequest" class="primary" aria-haspopup="dialog" aria-controls="requestPanel">Написать заявку</button>
  </div>
 </dialog>
 

@@ -1,3 +1,4 @@
+import {sessionKey,savedSession,rememberSession,forgetSession,endSession} from './admin-session.mjs';
 import {openArchive,publish,importAtdb} from './transport.mjs';
 import {materialize,editPerson,branches} from './family.mjs';
 import {clearPhotos} from './rich.mjs';
@@ -29,6 +30,7 @@ const join=bits=>bits.filter(Boolean).join(' ');
 const name=p=>join([p.f||p.m,p.n,p.t])||'Имя не указано';
 const norm=v=>v.trim().toLowerCase().replaceAll('ё','е');
 function message(e,secret=password){
+ if(secret?.session)secret=secret.session;
  const text=String(e?.message||'Произошла ошибка. Повторите попытку.');
  if(secret&&[secret,JSON.stringify(secret).slice(1,-1),encodeURIComponent(secret)].some(s=>text.includes(s))){
   return 'Не удалось выполнить запрос. Проверьте пароль и повторите попытку.';
@@ -351,7 +353,7 @@ function discard(){
  return !dirty()||window.confirm('Покинуть запись без сохранения изменений?');
 }
 function go(next,id,replace=false){
- if(modal.open||picker.open||$('requestPanel').open||!discard()){locate(true);return false}
+ if(modal.open||picker.open||requests.open()||!discard()){locate(true);return false}
  status('');show(next,id,replace);
  if(!id&&mode!=='visibility')$(isFamily()?'branchTitle':'f').focus();
  else if(narrow.matches)$('identity').scrollIntoView({block:'start'});
@@ -509,29 +511,42 @@ $('proceed').onclick=async()=>{
  finally{lock(false);$('proceed').textContent=normal}
 };
 const login=$('login'), field=$('password'), enter=$('enter');
-login.onsubmit=async event=>{
- event.preventDefault();
- if(enter.disabled||!field.value)return;
- const candidate=field.value;
- field.value='';
+async function enterEditor(candidate,restoring=false){
  enter.disabled=field.disabled=true;
  enter.textContent='Проверяем пароль…';
+ if(restoring)status('Открываем редактор…');
  $('loginError').textContent='';
  try{
-  const a=await openArchive(candidate);
-  setArchive(a);
-  password=candidate;
+  const result=await openArchive(candidate);
+  if(restoring&&candidate.session!==savedSession()?.session){
+   location.reload();
+   return;
+  }
+  setArchive(result.archive);
+  password=result.credential;
   show(...fromPath(),true);
+  if(!restoring)rememberSession(password);
   login.hidden=true;
   document.body.classList.remove('locked');
   $('modes').hidden=$('tools').hidden=$('workspace').hidden=$('editorBar').hidden=false;
+  status('');
+  requests.refresh();
  }catch(err){
-  password='';$('loginError').textContent=message(err,candidate);
+  if(restoring&&err.expired)forgetSession(candidate);
+  password='';status('');login.hidden=false;
+  $('loginError').textContent=message(err,candidate);
  }finally{
   enter.disabled=field.disabled=false;
   enter.textContent='Войти';
   if(!login.hidden)field.focus();
  }
+}
+login.onsubmit=event=>{
+ event.preventDefault();
+ if(enter.disabled||!field.value)return;
+ const candidate=field.value;
+ field.value='';
+ enterEditor(candidate);
 };
 function clearAccess(){
  clearPhotos();
@@ -539,12 +554,39 @@ function clearAccess(){
  password='';field.value='';
  $('modes').hidden=$('tools').hidden=$('workspace').hidden=$('editorBar').hidden=true;
 }
-$('logout').onclick=()=>{
- if(busy||!discard())return;
- if(requests.dirty()&&!window.confirm('Выйти без отправки заявки? Черновик будет удалён.'))return;
+function closeEditor(){
  original=null;
  clearAccess();
- location.reload();
+ document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close());
+ document.body.classList.add('locked');
+}
+$('logout').onclick=async()=>{
+ if(busy||!discard())return;
+ if(requests.dirty()&&!window.confirm('Выйти без отправки заявки? Черновик будет удалён.'))return;
+ const credential=password;
+ closeEditor();
+ status('Выходим…');
+ try{
+  await endSession(credential);
+  location.reload();
+ }catch{
+  status('Вход на устройстве сброшен. Сервер не подтвердил завершение сеанса. Проверьте соединение.',true);
+  login.hidden=false;
+ }
 };
+window.addEventListener('storage',event=>{
+ if(event.key!==sessionKey&&event.key!==null)return;
+ const current=savedSession();
+ if(password?.session&&!current){
+  closeEditor();
+  location.reload();
+ }else if(!password&&!enter.disabled&&current){
+  login.hidden=true;
+  enterEditor(current,true);
+ }
+});
 window.addEventListener('pagehide',clearAccess);
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+const stored=savedSession();
+if(stored)enterEditor(stored,true);
+else{login.hidden=false;field.focus()}

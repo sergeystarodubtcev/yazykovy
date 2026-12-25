@@ -5,12 +5,24 @@ export async function fetchArchive(){
  if(!r.ok)throw Error('Семейный архив временно недоступен');
  return (await r.json()).archive;
 }
+export function authorization(credential){
+ return typeof credential==='string'?{password:credential}:{session:credential?.session};
+}
 export async function request(action,data){
+ if(data.password?.session){
+  const {password,...rest}=data;
+  data={...rest,...authorization(password)};
+ }
  if(!/^[a-z][a-z-]*$/.test(action))throw Error('Неизвестный запрос к архиву.');
  let r;
  try{
   r=await fetch(endpoint+action,{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',credentials:'omit',redirect:'error',body:JSON.stringify(data),signal:AbortSignal.timeout(35000)});
  }catch{throw Error('Проверьте интернет и повторите попытку.')}
+ if(!r.ok&&r.status===401&&data.session){
+  const err=Error('Сеанс завершён. Войдите в редактор заново.');
+  err.expired=true;
+  throw err;
+ }
  if(!r.ok&&action.startsWith('feedback')){
   const details=await r.json().catch(()=>({}));
   if(details?.error==='sensitive')throw Error('Уберите пароль из текста заявки.');
@@ -31,8 +43,10 @@ export async function request(action,data){
  catch{throw Error('Сервер вернул неполный ответ. Повторите попытку.')}
 }
 export async function openArchive(password){
- const result=await request('login',{password});
- sha=result.sha;return result.archive;
+ const result=await request('login',{...authorization(password),remember:typeof password==='string'});
+ sha=result.sha;
+ const credential=result.session?{session:result.session,expiresAt:result.expiresAt}:password;
+ return {archive:result.archive,credential};
 }
 export async function publish(archive,password){
  if(!sha)throw Error('Сначала войдите в редактор.');

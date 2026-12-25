@@ -1,10 +1,11 @@
 import {request} from './transport.mjs';
+import {cloudPrompt} from './cloud-prompt.mjs';
 
 const $=id=>document.getElementById(id);
 const date=new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
 const validDate=value=>typeof value==='string'&&Number.isFinite(Date.parse(value));
 const formatted=value=>validDate(value)?date.format(new Date(value)):'Дата не указана';
-const publicRoute=/^#(?:p-\d{1,10}|families|(?:all-)?family-[a-z0-9][a-z0-9_-]{0,299}|starodubtsev|(?:all|index|kirey)(?:-\d{1,10})?|stories|(?:stories|index)-(?:nevzorovy|greznevy))$/;
+const publicRoute=/^#(?:p-\d{1,10}|families|(?:all-)?family-[a-z0-9][a-z0-9_-]{0,299}|starodubtsev|(?:all|index|kirey)(?:-\d{1,10})?|stories|(?:stories|index)-(?:nevzorovy|greznevy)|stories-(?:yazykovy|nevzorovy|greznevy)-[a-z0-9]+(?:-[a-z0-9]+)*)$/;
 
 function node(tag,cls='',text=''){
  const el=document.createElement(tag);
@@ -85,15 +86,126 @@ export function setupRequests(getPassword,message){
    if(getPassword())errors.set(id,message(err));
   }finally{pending.delete(id);sync();counts()}
  }
+ // The grant itself exists only in the open instruction's read-only field.
+ const cloud=$('cloudTask'),manual=$('cloudManual'),prompt=$('cloudText');
+ const copy=$('copyCloud'),revoke=$('revokeCloud'),cloudNotice=$('cloudNotice');
+ let instruction=null,cloudBusy=false,expiryTimer;
+ function clearInstruction(){
+  clearTimeout(expiryTimer);
+  instruction=null;
+  prompt.value='';manual.open=false;
+  $('cloudExcerpt').textContent=$('cloudExpiry').textContent=cloudNotice.textContent='';
+ }
+ function closeInstruction(){
+  clearInstruction();cloud.close();
+ }
+ cloud.onclose=()=>{if(!cloud.open)clearInstruction()};
+ $('closeCloud').onclick=$('finishCloud').onclick=closeInstruction;
+ function activeGrant(item){
+  return Date.parse(item.cloud?.expiresAt)>Date.now();
+ }
+ function selectPrompt(){
+  manual.open=true;
+  prompt.focus();prompt.select();prompt.setSelectionRange(0,prompt.value.length);
+ }
+ prompt.onclick=selectPrompt;
+ copy.onclick=async()=>{
+  const current=instruction;
+  if(!current||cloudBusy)return;
+  if(Date.parse(current.expiresAt)<=Date.now()){closeInstruction();render();return}
+  try{
+   await navigator.clipboard.writeText(prompt.value);
+   if(instruction===current)cloudNotice.textContent='Скопировано. Вставьте задание в новый чат Codex.';
+  }catch{
+   if(instruction!==current)return;
+   selectPrompt();
+   cloudNotice.textContent='Скопируйте выделенное задание вручную.';
+  }
+ };
+ function showInstruction(item,grant){
+  clearInstruction();
+  instruction={id:item.id,expiresAt:grant.expiresAt};
+  $('cloudExcerpt').textContent=item.text||'Заявка от '+formatted(item.createdAt);
+  $('cloudExpiry').textContent='Код действует до '+formatted(grant.expiresAt);
+  prompt.value=cloudPrompt(item.id,grant.ticket);
+  cloud.showModal();cloud.scrollTop=0;
+  copy.disabled=false;copy.focus({preventScroll:true});
+  expiryTimer=setTimeout(()=>{
+   closeInstruction();render();loadHistory();
+  },Math.min(2147483647,Date.parse(grant.expiresAt)-Date.now()));
+ }
+ function cloudControls(row,item){
+  const active=activeGrant(item),claimed=active&&validDate(item.cloud.claimedAt);
+  const info=node('div','cloud-controls');
+  if(active){
+   const state=claimed?'Codex получил заявку '+formatted(item.cloud.claimedAt)+'. ':'';
+   info.append(node('p','cloud-state',state+'Код действует до '+formatted(item.cloud.expiresAt)));
+  }else if(item.cloud)info.append(node('p','tiny','Срок действия кода истёк.'));
+  const actions=node('div','cloud-actions');
+  const start=node('button','cloud-start',active?'Перевыпустить код':'В облачный Codex');
+  start.type='button';start.setAttribute('aria-haspopup','dialog');start.setAttribute('aria-controls','cloudTask');
+  start.onclick=()=>changeCloud(item,false);
+  actions.append(start);
+  if(active){
+   const stop=node('button','cloud-revoke','Отозвать доступ');
+   stop.type='button';stop.onclick=()=>changeCloud(item,true);
+   actions.append(stop);
+  }
+  for(const b of actions.children)b.disabled=cloudBusy;
+  info.append(actions);row.append(info);
+ }
+ function lockCloud(locked){
+  cloudBusy=locked;
+  copy.disabled=revoke.disabled=locked;
+  for(const b of list.querySelectorAll('.cloud-actions button'))b.disabled=locked;
+ }
+ async function changeCloud(item,remove){
+  const password=getPassword();
+  if(!item||item.reply||cloudBusy||!password)return;
+  if(activeGrant(item)){
+   const warning=remove?'Отозвать доступ к этой заявке? Codex больше не сможет отправить ответ с этим кодом.':
+    'Перевыпустить код? Старый код сразу перестанет действовать. Если задание уже запущено, Codex не сможет ответить по старому коду.';
+   if(!window.confirm(warning))return;
+  }
+  const {id}=item;
+  lockCloud(true);
+  const notice=cloud.open?cloudNotice:check;
+  notice.textContent=remove?'Отзываем доступ…':'Готовим задание…';
+  let updated=false;
+  try{
+   const result=await request(remove?'feedback-revoke':'feedback-grant',{password,id});
+   if(password!==getPassword())return;
+   const grantValid=typeof result?.ticket==='string'&&/^[0-9a-f]{64}$/.test(result.ticket)&&Date.parse(result.expiresAt)>Date.now();
+   if(remove?result?.revoked!==true:!grantValid){
+    throw Error('Сервер не подтвердил изменение доступа. Обновите заявки.');
+   }
+   updated=true;
+   notice.textContent='';
+   const current=items.find(v=>v.id===id);
+   if(remove)closeInstruction();
+   if(!current||current.reply)return;
+   current.cloud=remove?null:{expiresAt:result.expiresAt,claimedAt:null};
+   render();
+   if(!remove&&inbox.open)showInstruction(current,result);
+  }catch(err){
+   if(password===getPassword())notice.textContent=message(err);
+  }finally{
+   lockCloud(false);
+   if(updated&&password===getPassword())loadHistory();
+  }
+ }
+ revoke.onclick=()=>changeCloud(items.find(v=>v.id===instruction?.id),true);
+
  function card(item,index){
   const {id,reply}=item;
   const row=node('li','history-card'),meta=node('div','history-meta');
-  const status=reply?'Есть ответ':item.receivedAt?'Получено в чате':'В очереди';
-  meta.append(node('span','tiny',formatted(item.createdAt)),node('span','history-state'+(item.receivedAt||reply?' received':''),status));
+  const active=!reply&&activeGrant(item);
+  const status=reply?'Есть ответ':active?(item.cloud.claimedAt?'Открыто в облаке':'Код выдан'):item.receivedAt?'Получено в чате':'В очереди';
+  meta.append(node('span','tiny',formatted(item.createdAt)),node('span','history-state'+(item.receivedAt||reply||active?' received':''),status));
   row.append(meta,node('p','history-text',item.text||'Текст этой заявки не сохранился.'));
   addContext(row,item.context);
   if(item.receivedAt)row.append(node('p','tiny history-received','Получено в чате · '+formatted(item.receivedAt)));
-  if(!reply)return row;
+  if(!reply){cloudControls(row,item);return row}
   const toggle=node('button','reply-toggle');
   toggle.type='button';
   toggle.setAttribute('aria-controls','requestReply'+index);
@@ -140,6 +252,10 @@ export function setupRequests(getPassword,message){
     else if(old?.readAt&&!reply.readAt)reply.readAt=old.readAt;
    }
    items=data.items.sort((a,b)=>Date.parse(b.reply?.createdAt||b.createdAt)-Date.parse(a.reply?.createdAt||a.createdAt));
+   if(instruction){
+    const current=items.find(v=>v.id===instruction.id);
+    if(current?.reply||current?.cloud?.expiresAt!==instruction.expiresAt||current.cloud.claimedAt)closeInstruction();
+   }
    loaded=true;
    render();
   }catch(err){
@@ -215,7 +331,7 @@ export function setupRequests(getPassword,message){
   open:()=>panel.open||inbox.open,
   dirty:()=>!!field.value.trim(),
   clear(){
-   version++;panel.close();inbox.close();attempt=null;field.value='';attach.checked=false;
+   version++;closeInstruction();panel.close();inbox.close();attempt=null;field.value='';attach.checked=false;
    pending.clear();expanded.clear();errors.clear();items=[];loaded=false;
    list.replaceChildren();notice.textContent=check.textContent='';counts();
   }

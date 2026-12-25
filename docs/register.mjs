@@ -7,6 +7,14 @@ const books = {
  greznevy: {name:'Грезневы',of:'Грезневых'}
 };
 const route=(tab,key)=>key==='yazykovy'?tab:tab+'-'+key;
+const slugPattern=/^[a-z0-9]+(?:-[a-z0-9]+)*$/i;
+function sourceUrl(url){
+ if(typeof url!=='string'||!/^https:\/\//i.test(url))return '';
+ try{
+  const parsed=new URL(url);
+  return parsed.protocol==='https:'&&!parsed.username&&!parsed.password?parsed.href:'';
+ }catch{return ''}
+}
 
 export function registerLinks(key,ic){
  if(!Object.hasOwn(books,key))return '';
@@ -27,10 +35,11 @@ export function createRegisters({view,P,main,grouping,anchor,tales,ordinals,roma
   return models.get(key);
  }
  function read(hash){
-  const m=hash.match(/^index(?:-(nevzorovy|greznevy))?(?:-(\d+))?$/)||hash.match(/^stories(?:-(nevzorovy|greznevy))?$/);
+  const m=hash.match(/^index(?:-(nevzorovy|greznevy))?(?:-(\d+))?$/)||hash.match(/^stories(?:-(yazykovy|nevzorovy|greznevy)(?:-([a-zA-Z0-9-]+))?)?$/);
   if(!m)return null;
   const key=available.includes(m[1])?m[1]:'yazykovy';
-  return hash.startsWith('index')?['index',Math.min(+m[2]||0,model(key).generations.length),key]:['stories',0,key];
+  if(hash.startsWith('index'))return ['index',Math.min(+m[2]||0,model(key).generations.length),key];
+  return ['stories',key===m[1]?m[2]:'',key];
  }
  function tabs(tab,key,caption){
   const other=tab==='stories'?'index':'stories';
@@ -43,35 +52,79 @@ export function createRegisters({view,P,main,grouping,anchor,tales,ordinals,roma
 
  const collections=new Map(),byPerson=new Map();
  for(const key of available){
-  const rows=key==='yazykovy'?tales.map(([id,place,title,body,source])=>({id,place,title,body,source})):branchTales[key]||[];
+  const rows=key==='yazykovy'?tales.map(([id,place,title,body,source])=>({id,place,title,body,source})):[...branchTales[key]];
+  if(key==='yazykovy'){
+   // The Kazinka account follows the entry on Eremey's service.
+   const position=rows.findIndex(t=>t.id===1228);
+   rows.splice(position<0?rows.length:position+1,0,...(branchTales.yazykovy||[]));
+  }
   const stories=[];
   for(const t of rows){
    const ids=[...new Set([t.id,...(t.ids||[])].filter(i=>Number.isSafeInteger(i)&&P[i]))];
    if(!ids.length)continue;
-   const tale={key,ids,label:[t.place,t.century].filter(Boolean).join(', '),title:t.title,body:t.body,
-    sources:(t.sources||[t.source]).filter(Boolean),first:!stories.length};
+   const base=typeof t.slug==='string'&&slugPattern.test(t.slug)?t.slug:'p-'+ids[0];
+   let slug=base;
+   for(let n=2;stories.some(s=>s.slug===slug);n++)slug=base+'-'+n;
+   const tale={key,ids,slug,label:[t.place,t.century].filter(Boolean).join(', '),title:t.title,body:t.body,
+    details:t.details||[],sources:(t.sources||[t.source]).filter(Boolean),links:t.links||[],first:!stories.length};
    stories.push(tale);
    for(const i of ids){
-    const prev=byPerson.get(i);
-    if(!prev||(prev.ids[0]!==i&&ids[0]===i))byPerson.set(i,tale);
+    if(!byPerson.has(i))byPerson.set(i,[]);
+    byPerson.get(i).push(tale);
    }
   }
   collections.set(key,stories);
  }
- function article(t,page){
-  if(!t)return '';
-  const links=page?t.ids.map(i=>button(i,'go',full(i,true)+ic('arrow'))).join(''):
-   '<button class="go" data-go="'+route('stories',t.key)+'">'+ic('book')+' Все истории '+books[t.key].of+'</button>';
-  return '<article class="story">'+(t.first?art('village','land headland'):'')+
-   '<div class="label">'+esc(t.label)+'</div><h3>'+esc(t.title)+'</h3><p>'+esc(t.body)+'</p>'+
-   t.sources.map(s=>'<span class="source">'+esc(s)+'</span>').join('')+links+'</article>';
+ const findTale=(key,slug)=>slug&&collections.get(key)?.find(t=>t.slug===slug);
+ function link(t,cl,content){
+  const hash='stories-'+t.key+'-'+t.slug;
+  return '<a href="#'+hash+'" data-go="'+hash+'" class="'+cl+'">'+content+'</a>';
  }
- function renderStories(key){
+ function article(t,profile=false){
+  const read=link(t,'read-story',ic('book')+' Читать<span class="read-title"> «'+esc(t.title)+'»</span>'+ic('arrow'));
+  return '<article class="story">'+(t.first?art('village','land headland'):'')+
+   '<div class="label">'+esc(t.label)+'</div><h3>'+link(t,'story-heading',esc(t.title))+'</h3><p>'+esc(t.body)+'</p>'+
+   '<div class="story-actions">'+read+(profile?'':button(t.ids[0],'go',full(t.ids[0],true)+ic('next')))+'</div></article>';
+ }
+ function story(i){
+  const linked=byPerson.get(i);
+  if(!linked)return '';
+  const featured=linked.find(t=>t.ids[0]===i)||linked[0];
+  const more=linked.filter(t=>t!==featured);
+  return '<div class="person-stories">'+article(featured,true)+(more.length?
+   '<nav class="rels" aria-label="Другие истории об этом человеке"><h3 class="kicker">Другие истории</h3>'+
+   more.map(t=>link(t,'relative',esc(t.title)+ic('next'))).join('')+'</nav>':'')+'</div>';
+ }
+ function readingPage(t,stories){
+  const family=books[t.key].of;
+  const index=stories.indexOf(t);
+  const back='<button class="crumb" data-go="'+route('stories',t.key)+'">'+ic('backIcon')+'Истории '+family+'</button>';
+  const sources=t.sources.map(s=>'<li>'+esc(s)+'</li>');
+  for(const {label,url} of t.links){
+   const href=sourceUrl(url);
+   if(href)sources.push('<li><a href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">'+esc(label||href)+' ↗</a></li>');
+  }
+  const adjacent=(s,previous)=>s?link(s,previous?'prev-story':'next-story',
+   '<small>'+(previous?'← Предыдущая':'Следующая →')+'</small>'+esc(s.title)):'';
+  const names=t.ids.map(i=>button(i,'relative','<span>'+full(i,true)+
+   (P[i].r?' <small>· '+tag(P[i])+'</small>':'')+'</span>'+ic('next'))).join('');
+  main.innerHTML='<article class="page tale-page"><nav class="tale-top" aria-label="Навигация по семье">'+back+
+   '<button class="book-other" data-go="'+route('index',t.key)+'">'+ic('bud')+' Поколенная роспись'+ic('arrow')+'</button></nav>'+
+   '<header class="tale-heading"><div><div class="kicker">'+esc(t.label)+'</div><h1>'+esc(t.title)+'</h1></div>'+
+   art('village','land')+'</header><div class="tale-layout"><div class="tale-copy">'+
+   [t.body,...t.details].filter(Boolean).map(p=>'<p>'+esc(p)+'</p>').join('')+'</div>'+
+   '<aside class="tale-people"><h2 class="kicker">Кто в этой истории</h2>'+names+'</aside>'+
+   (sources.length?'<section class="tale-sources"><h2 class="kicker">Источники</h2><ol>'+sources.join('')+'</ol></section>':'')+'</div>'+
+   '<nav class="tale-neighbours" aria-label="Ещё истории '+family+'">'+adjacent(stories[index-1],true)+adjacent(stories[index+1],false)+'</nav></article>';
+ }
+ function renderStories(key,slug){
   const stories=collections.get(key);
+  const selected=findTale(key,slug);
+  if(selected)return readingPage(selected,stories);
   const lead=key==='yazykovy'?'От писцовых книг Козлова до семейных записей о Воронеже. ':'';
   main.innerHTML='<section class="page book-page">'+tabs('stories',key,'<span>Из семейного архива · </span>'+plural(stories.length,'история','истории','историй'))+
-   '<h1>Истории '+books[key].of+'</h1><p class="intro">'+lead+'Под каждой историей указаны источники. Нажмите на имя, чтобы открыть семейную ветвь.</p>'+
-   '<div class="stories">'+stories.map(t=>article(t,true)).join('')+'</div></section>';
+   '<h1>Истории '+books[key].of+'</h1><p class="intro">'+lead+'Откройте историю, чтобы увидеть её источники и перейти к карточкам всех участников.</p>'+
+   '<div class="stories">'+stories.map(t=>article(t)).join('')+'</div></section>';
  }
 
  function person(p){
@@ -147,6 +200,6 @@ export function createRegisters({view,P,main,grouping,anchor,tales,ordinals,roma
   for(const b of filters)b.onclick=()=>{if(b.getAttribute('aria-pressed')!=='true')display(+b.dataset.line)};
   display(filter||0,history.state?.open);
  }
- return {read,renderIndex,renderStories,story:i=>article(byPerson.get(i),false),
-  title:(tab,key)=>(tab==='index'?'Поколения ':'Истории ')+books[key].of,route};
+ return {read,renderIndex,renderStories,story,route,
+  title:(tab,key,id)=>tab==='index'?'Поколения '+books[key].of:findTale(key,id)?.title||'Истории '+books[key].of};
 }

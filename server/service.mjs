@@ -118,10 +118,16 @@ const feedbackFields={
  '/api/feedback-status':['id'],
  '/api/feedback-history':[],
  '/api/feedback-read':['ids'],
+ '/api/feedback-grant':['id'],
+ '/api/feedback-revoke':['id'],
+ '/api/feedback-cloud-take':['id'],
+ '/api/feedback-cloud-report':['id','text','links'],
  '/api/feedback-inbox':[],
  '/api/feedback-receive':['ids'],
  '/api/feedback-report':['id','text','links','restoreText']
 };
+const cloudFeedback=new Set(['/api/feedback-cloud-take','/api/feedback-cloud-report']);
+const cloudLifetime=48*60*60*1000;
 const ownerFeedback=new Set(['/api/feedback-inbox','/api/feedback-receive','/api/feedback-report']);
 const feedbackKey='private/editor-feedback-v1';
 const feedbackId=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x);
@@ -132,13 +138,17 @@ function receipt(item){
  return {id:item.id,createdAt:item.createdAt,receivedAt:item.receivedAt||null};
 }
 function historyItem(item){
- return {...receipt(item),text:item.text||'',context:item.context||'',reply:item.reply||null};
+ const view={...receipt(item),text:item.text||'',context:item.context||'',reply:item.reply||null};
+ if(item.cloud)view.cloud={expiresAt:item.cloud.expiresAt,claimedAt:item.cloud.claimedAt};
+ return view;
 }
 const unreadReplies=items=>items.filter(v=>v.reply&&!v.reply.readAt).length;
 async function feedbackRequest(bucket,path,body){
- const submit=path==='/api/feedback',status=path==='/api/feedback-status',report=path==='/api/feedback-report';
+ const cloud=cloudFeedback.has(path),take=path==='/api/feedback-cloud-take';
+ const submit=path==='/api/feedback',status=path==='/api/feedback-status';
+ const report=path==='/api/feedback-report'||path==='/api/feedback-cloud-report';
  const fields=feedbackFields[path];
- const auth=ownerFeedback.has(path)?'key':body.session?'session':'password';
+ const auth=cloud?'ticket':ownerFeedback.has(path)?'key':body.session?'session':'password';
  if(Object.keys(body).some(k=>k!==auth&&!fields.includes(k)))return json({},422);
  if(fields.includes('id')&&!feedbackId(body.id))return json({},422);
  let text,context,ids;
@@ -151,7 +161,7 @@ async function feedbackRequest(bucket,path,body){
    if(typeof context!=='string'||(context!==''&&!/^#(?:[1-9]\d{0,9}|family-[a-z0-9][a-z0-9_-]{0,299}|visibility)$/.test(context)))return json({},422);
   }else{
    if(body.restoreText!==undefined&&(!feedbackText(body.restoreText)||body.restoreText.includes(body.key)))return json({},422);
-   if(body.links!==undefined&&(!Array.isArray(body.links)||body.links.length>6||!body.links.every(reportLink)))return json({},422);
+   if(body.links!==undefined&&(!Array.isArray(body.links)||body.links.length>6||!body.links.every(reportLink)||JSON.stringify(body.links).includes(body[auth])))return json({},422);
   }
  }else if(fields.includes('ids')){
   if(!Array.isArray(body.ids)||!body.ids.length||body.ids.length>50||!body.ids.every(feedbackId))return json({},422);
@@ -161,16 +171,46 @@ async function feedbackRequest(bucket,path,body){
   const entry=await bucket.get(feedbackKey);
   const state=entry?await entry.json():{pending:[],receipts:[]};
   const {pending,receipts}=state;
-  if(path==='/api/feedback-inbox')return json({items:pending.slice(0,10),total:pending.length});
+  // An active handoff reserves a single request. Expiry restores its
+  // previous queue state. No background job is needed.
+  const now=new Date().toISOString();
+  for(const item of [...pending,...receipts]){
+   if(item.cloud?.expiresAt<=now)delete item.cloud;
+   if(item.delivery?.expiresAt<=now)delete item.delivery;
+  }
+  if(path==='/api/feedback-inbox'){
+   const available=pending.filter(v=>!v.cloud);
+   return json({items:available.slice(0,10),total:available.length});
+  }
   if(path==='/api/feedback-history'){
    const at=v=>v.reply?.createdAt||v.createdAt;
    const items=[...receipts,...pending].map(historyItem).sort((a,b)=>at(b).localeCompare(at(a)));
    return json({items,unread:unreadReplies(receipts)});
   }
-  const now=new Date().toISOString();
   let response;
-  if(submit||status){
-   const existing=pending.find(v=>v.id===body.id)||receipts.find(v=>v.id===body.id);
+  const existing=body.id&&(pending.find(v=>v.id===body.id)||receipts.find(v=>v.id===body.id));
+  if(cloud){
+   const grant=existing?.cloud||(!take&&existing?.delivery);
+   if(!grant||!equal(await hash(body.ticket),grant.digest))return json({},403);
+  }
+  if(path==='/api/feedback-grant'||path==='/api/feedback-revoke'){
+   if(!existing)return json({},404);
+   if(existing.reply||!existing.text)return json({},409);
+   if(path==='/api/feedback-grant'){
+    const ticket=hex(crypto.getRandomValues(new Uint8Array(32)));
+    const expiresAt=new Date(Date.now()+cloudLifetime).toISOString();
+    existing.cloud={digest:await hash(ticket),expiresAt,claimedAt:null};
+    response={ticket,expiresAt};
+   }else{
+    delete existing.cloud;
+    response={revoked:true};
+   }
+  }else if(take){
+   const {id,createdAt,text,context,cloud:grant}=existing;
+   response={id,createdAt,text,context:context||'',expiresAt:grant.expiresAt};
+   if(grant.claimedAt)return json(response);
+   grant.claimedAt=now;
+  }else if(submit||status){
    if(existing){
     if(submit&&existing.text&&(existing.text!==text||existing.context!==context))return json({},409);
     return json(receipt(existing));
@@ -181,14 +221,18 @@ async function feedbackRequest(bucket,path,body){
    pending.push(item);
    response=receipt(item);
   }else if(path==='/api/feedback-receive'){
-   const accepted=pending.filter(v=>ids.has(v.id));
+   const accepted=pending.filter(v=>ids.has(v.id)&&!v.cloud);
    if(!accepted.length)return json({received:0});
-   state.pending=pending.filter(v=>!ids.has(v.id));
+   state.pending=pending.filter(v=>!ids.has(v.id)||v.cloud);
    receipts.push(...accepted.map(v=>({...v,receivedAt:now})));
    response={received:accepted.length};
   }else if(report){
-   const item=receipts.find(v=>v.id===body.id);
-   if(!item)return json({},404);
+   const item=existing;
+   if(!item||(!cloud&&!item.receivedAt))return json({},404);
+   if(!cloud&&item.cloud)return json({},409);
+   if(cloud&&!item.reply&&!item.cloud?.claimedAt)return json({},409);
+   const confirmation=()=>cloud?{id:item.id,createdAt:item.reply.createdAt}:
+    {item:historyItem(item),unread:unreadReplies(receipts)};
    // Earlier versions stored only a receipt. A supplied original may fill
    // that gap once, but may never replace a saved request.
    if(body.restoreText!==undefined){
@@ -199,10 +243,20 @@ async function feedbackRequest(bucket,path,body){
    const links=(body.links||[]).map(v=>({label:v.label.trim(),hash:v.hash}));
    if(item.reply){
     if(item.reply.text!==text||JSON.stringify(item.reply.links)!==JSON.stringify(links))return json({},409);
-    return json({item:historyItem(item),unread:unreadReplies(receipts)});
+    return json(confirmation());
+   }
+   if(cloud){
+    if(!item.receivedAt){
+     item.receivedAt=item.cloud.claimedAt;
+     state.pending=pending.filter(v=>v.id!==item.id);
+     receipts.push(item);
+    }
+    // Only an identical report may be retried after a lost network response.
+    item.delivery={digest:item.cloud.digest,expiresAt:item.cloud.expiresAt};
+    delete item.cloud;
    }
    item.reply={text,links,createdAt:now,readAt:null};
-   response={item:historyItem(item),unread:unreadReplies(receipts)};
+   response=confirmation();
   }else{
    let changed=false;
    for(const v of receipts)if(ids.has(v.id)&&v.reply&&!v.reply.readAt){
@@ -248,7 +302,9 @@ async function serve(request,env){
   return json({changed:true});
  }
  let verified;
- if(ownerFeedback.has(path)||path==='/api/sync'||path==='/api/sync-load'||(body.key&&(path==='/api/photos'||path==='/api/photo'))){
+ if(cloudFeedback.has(path)){
+  if(typeof body.ticket!=='string'||!/^[0-9a-f]{64}$/.test(body.ticket))return json({},403);
+ }else if(ownerFeedback.has(path)||path==='/api/sync'||path==='/api/sync-load'||(body.key&&(path==='/api/photos'||path==='/api/photo'))){
   if(!equal(await hash(body.key||''),env.SYNC_HASH))return json({},403);
  }else if(Object.hasOwn(body,'session')){
   if(Object.hasOwn(body,'password')||!await hasSession(bucket,body.session))return json({},401);

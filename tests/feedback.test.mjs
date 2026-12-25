@@ -313,3 +313,182 @@ test('Сеанс переживает перезагрузку. Выход, ис
  set('access',JSON.stringify({salt:'новая соль',digest:'x'.repeat(64)}));
  assert.equal((await call('login',{session:third.session})).status,401);
 });
+
+// Изолированная передача одной заявки в облачный Codex, без доступа к сети.
+async function denied(call,path,body,origin){
+ const result=await call(path,body,origin);
+ assert.ok(result.status>=400&&result.status<500,path+' — ожидался отказ, получен HTTP '+result.status);
+ return result.body;
+}
+
+test('По коду доступна ровно одна заявка. После ответа в колокольчике остаётся одна запись',async()=>{
+ const {password,submit,ok,call,data,archive,archiveWrites,inbox,receive,status,raceNextWrites,conflicts}=setup();
+ const before=await archive(),id=randomUUID(),other=randomUUID();
+ const text='Проверить источник '+randomUUID(),context='#family-nevzorovy';
+ const {createdAt}=await submit(id,text,context);
+ const {session}=await ok('login',{password,remember:true});
+ const history=()=>ok('feedback-history',{session});
+ const grant=await ok('feedback-grant',{session,id});
+ assert.deepEqual(Object.keys(grant).sort(),['expiresAt','ticket']);
+ const {ticket,expiresAt}=grant;
+ assert.match(ticket,/^[0-9a-f]{64}$/);
+ assert.ok(Date.parse(expiresAt)>Date.now());
+ const digest=createHash('sha256').update(ticket).digest('hex');
+ const initial=await history();
+ assert.deepEqual(initial.items[0].cloud,{expiresAt,claimedAt:null});
+ assert.deepEqual(await inbox(),{items:[],total:0});
+ assert.deepEqual(await receive([id]),{received:0});
+ const auth={id,ticket},report={...auth,text:'Уточнил источник',links:[{label:'Читать',hash:'#stories-nevzorovy'}]};
+ await denied(call,'feedback-cloud-report',report);
+ const taken=await ok('feedback-cloud-take',auth);
+ assert.deepEqual(taken,{id,text,context,createdAt,expiresAt});
+ const claimed=(await history()).items[0].cloud;
+ assert.deepEqual(Object.keys(claimed).sort(),['claimedAt','expiresAt']);
+ assert.ok(Date.parse(claimed.claimedAt)>=Date.parse(createdAt));
+ assert.equal(claimed.expiresAt,expiresAt);
+ assert.deepEqual(await ok('feedback-cloud-take',auth),taken);
+ assert.deepEqual((await history()).items[0].cloud,claimed);
+ assert.deepEqual(await inbox(),{items:[],total:0});
+ // Новая заявка на том же ETag не должна затереть отчёт или исчезнуть сама.
+ raceNextWrites();
+ const [sent]=await Promise.all([ok('feedback-cloud-report',report),submit(other,'Другая правка')]);
+ assert.ok(conflicts()>0);
+ assert.deepEqual(Object.keys(sent).sort(),['createdAt','id']);
+ assert.equal(sent.id,id);
+ assert.ok(Date.parse(sent.createdAt)>=Date.parse(claimed.claimedAt));
+ const after=await history(),item=after.items.find(v=>v.id===id);
+ assert.equal(after.unread,1);
+ assert.equal(after.items.length,2);
+ assert.equal(item.text,text);
+ assert.equal(item.context,context);
+ assert.equal(item.createdAt,createdAt);
+ assert.deepEqual(item.reply,{text:report.text,links:report.links,createdAt:sent.createdAt,readAt:null});
+ assert.ok(!item.cloud);
+ receipt(await status(id),id,true);
+ assert.deepEqual((await inbox()).items.map(v=>v.id),[other]);
+ await ok('feedback-read',{session,ids:[id]});
+ const read=await history();
+ assert.equal(read.unread,0);
+ assert.deepEqual(await ok('feedback-cloud-report',report),sent);
+ await denied(call,'feedback-cloud-report',{...report,text:'Другая версия'});
+ await denied(call,'feedback-cloud-take',auth);
+ await denied(call,'feedback-grant',{session,id});
+ await denied(call,'feedback-revoke',{session,id});
+ assert.deepEqual(await history(),read);
+ assert.ok(!JSON.stringify([...data]).includes(ticket));
+ for(const value of [initial,claimed,after,read,await status(id),await inbox()]){
+  const serialized=JSON.stringify(value);
+  assert.ok(!serialized.includes(ticket)&&!serialized.includes(digest));
+ }
+ assert.deepEqual(await archive(),before);
+ assert.deepEqual(archiveWrites,[]);
+});
+
+test('Код нельзя применить к соседней заявке или использовать вместо пароля и ключа владельца',async()=>{
+ const {call,ok,submit,password,key}=setup();
+ const a=randomUUID(),b=randomUUID(),secret='Сведения второй заявки '+randomUUID();
+ await submit(a,'Первая заявка');
+ await submit(b,secret);
+ const {ticket}=await ok('feedback-grant',{password,id:a});
+ const second=await ok('feedback-grant',{password,id:b});
+ assert.notEqual(ticket,second.ticket);
+ const own={id:a,ticket},cross={id:b,ticket};
+ const session=(await ok('login',{password,remember:true})).session;
+ for(const [path,payload] of [
+  ['feedback-grant',{id:b}],['feedback-revoke',cross],['feedback-history',{ticket}],
+  ['feedback-inbox',{key:ticket}],['feedback-receive',{key:ticket,ids:[b]}],
+  ['feedback-report',{id:b,key:ticket,text:'Чужой ответ'}],
+  ['feedback-cloud-take',cross],['feedback-cloud-take',{id:b,password}],
+  ['feedback-cloud-take',{id:b,ticket:session}],['feedback-cloud-take',{id:b,ticket:key}],
+  ['feedback-cloud-take',{id:b,ticket:'не код'}],['feedback-cloud-take',{id:b}],
+  ['feedback-cloud-take',{id:randomUUID(),ticket}],['feedback-grant',{password,id:randomUUID()}]
+ ]){
+  const error=await denied(call,path,payload);
+  assert.ok(!JSON.stringify(error).includes(secret),path);
+ }
+ for(const [path,payload] of [
+  ['feedback-grant',{password,id:a}],['feedback-revoke',{password,id:a}],
+  ['feedback-cloud-take',own],['feedback-cloud-report',{...own,text:'Готово'}]
+ ]){
+  await denied(call,path,undefined);
+  await denied(call,path,payload,'https://other.test');
+ }
+ await ok('feedback-cloud-take',own);
+ await ok('feedback-cloud-take',{id:b,ticket:second.ticket});
+ const report={...own,text:'Готово'};
+ for(const changes of [
+  {id:b},{ticket:second.ticket},{text:''},{text:'а'.repeat(3001)},
+  {text:'Код '+ticket},{links:[{label:ticket,hash:'#stories'}]},
+  {restoreText:'Подменить заявку'},{links:[{hash:'https://other.test',label:'Ссылка'}]}
+ ])await denied(call,'feedback-cloud-report',{...report,...changes});
+ const {items,unread}=await ok('feedback-history',{password});
+ assert.equal(unread,0);
+ assert.ok(items.every(v=>!v.reply));
+ assert.equal(items.find(v=>v.id===b).text,secret);
+});
+
+test('Перевыпуск и отзыв кода прекращают доступ и возвращают заявку в локальную очередь',async()=>{
+ const {password,submit,inbox,receive,call,ok}=setup();
+ const id=randomUUID(),other=randomUUID();
+ await submit(id,'Первая','#123');
+ await submit(other,'Вторая');
+ const initial=await inbox();
+ const grant=()=>ok('feedback-grant',{password,id});
+ const first={id,ticket:(await grant()).ticket};
+ await ok('feedback-cloud-take',first);
+ const next={id,ticket:(await grant()).ticket};
+ assert.notEqual(first.ticket,next.ticket);
+ await denied(call,'feedback-cloud-take',first);
+ await denied(call,'feedback-cloud-report',{...first,text:'Старый ответ'});
+ await denied(call,'feedback-cloud-report',{...next,text:'Без получения'});
+ await ok('feedback-cloud-take',next);
+ assert.deepEqual(await inbox(),{total:1,items:[initial.items[1]]});
+ // Даже если прежний локальный клиент успел прочитать оба номера.
+ assert.deepEqual(await receive([id,other]),{received:1});
+ const {session}=await ok('login',{password,remember:true});
+ assert.deepEqual(await ok('feedback-revoke',{session,id}),{revoked:true});
+ await denied(call,'feedback-cloud-take',next);
+ await denied(call,'feedback-cloud-report',{...next,text:'Поздний ответ'});
+ assert.deepEqual(await inbox(),{total:1,items:[initial.items[0]]});
+ assert.deepEqual(await receive([id]),{received:1});
+});
+
+test('Истёкший код не выдаёт текст, не принимает отчёт и не оставляет заявку скрытой',async()=>{
+ const {password,data,set,submit,ok,call,inbox,receive}=setup();
+ const id=randomUUID();
+ await submit(id,'Проверить ссылку','#visibility');
+ const initial=await inbox();
+ const {ticket}=await ok('feedback-grant',{password,id});
+ await ok('feedback-cloud-take',{id,ticket});
+ const key='private/editor-feedback-v1';
+ const stored=JSON.parse(data.get(key).body);
+ stored.pending.find(v=>v.id===id).cloud.expiresAt=new Date(Date.now()-60000).toISOString();
+ set(key,JSON.stringify(stored));
+ await denied(call,'feedback-cloud-take',{id,ticket});
+ await denied(call,'feedback-cloud-report',{id,ticket,text:'Опоздавший ответ'});
+ assert.deepEqual(await inbox(),initial);
+ assert.ok(!(await ok('feedback-history',{password})).items[0].cloud);
+ assert.deepEqual(await receive([id]),{received:1});
+});
+
+test('Уже полученную локально заявку можно передать в облако без изменения квитанции',async()=>{
+ const {submit,receive,status,inbox,ok,call,password,key}=setup();
+ const id=randomUUID(),text='Проверить источник в полученной заявке';
+ await submit(id,text);
+ await receive([id]);
+ const original=await status(id);
+ const grant=()=>ok('feedback-grant',{password,id});
+ await grant();
+ assert.deepEqual(await ok('feedback-revoke',{password,id}),{revoked:true});
+ assert.deepEqual(await inbox(),{total:0,items:[]});
+ const {ticket}=await grant();
+ const taken=await ok('feedback-cloud-take',{id,ticket});
+ assert.equal(taken.text,text);
+ await denied(call,'feedback-report',{id,key,text:'Параллельный локальный ответ'});
+ await ok('feedback-cloud-report',{id,ticket,text:'Проверил источник'});
+ assert.deepEqual(await status(id),original);
+ const {items,unread}=await ok('feedback-history',{password});
+ assert.equal(items.length,1);
+ assert.equal(unread,1);
+ assert.equal(items[0].reply.text,'Проверил источник');
+});

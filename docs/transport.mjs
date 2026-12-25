@@ -25,7 +25,12 @@ export async function request(action,data){
  }
  if(!r.ok&&action.startsWith('feedback')){
   const details=await r.json().catch(()=>({}));
-  if(details?.error==='sensitive')throw Error('Уберите пароль из текста заявки.');
+  if(details?.error==='sensitive')throw Error('Уберите пароль или код доступа из текста.');
+  if(r.status===409&&['feedback-grant','feedback-revoke'].includes(action))throw Error('Заявка уже выполнена или её текст не сохранился. Обновите историю.');
+  if(action.startsWith('feedback-cloud-')){
+   if(r.status===403)throw Error('Код недействителен. В админке можно получить новый код для этой заявки.');
+   if(r.status===409)throw Error('Сначала получите заявку. Отправленный ранее отчёт нельзя заменить.');
+  }
   const message={
    401:'Пароль изменился или не подходит. Войдите в редактор заново.',
    403:'Нет доступа к заявкам.',

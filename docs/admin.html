@@ -235,7 +235,7 @@
   <p id="requestNotice" role="status"></p>
   <button class="primary" id="requestSubmit" disabled>Отправить заявку</button>
  </form>
- <p class="request-tip">Когда будете готовы, напишите <strong>«Забери заявки»</strong> в чате о родословной.</p>
+ <p class="request-tip">Для запуска с телефона откройте «Все заявки и ответы» и выберите «В облачный Codex». Можно также написать <strong>«Забери заявки»</strong> в чате о родословной.</p>
  <button type="button" id="showRequestHistory" aria-haspopup="dialog" aria-controls="requestHistory">Все заявки и ответы <span id="requestNewCount"></span> →</button>
 </dialog>
 <dialog id="requestHistory" aria-labelledby="historyHeading">
@@ -258,6 +258,40 @@
  <div class="history-foot">
   <button type="button" id="firstUnread" hidden>К новому ответу ↑</button>
   <button type="button" id="newRequest" class="primary" aria-haspopup="dialog" aria-controls="requestPanel">Написать заявку</button>
+ </div>
+</dialog>
+
+<dialog id="cloudTask" aria-labelledby="cloudTitle" aria-describedby="cloudScope">
+ <div class="request-top">
+  <small>Родословная · Codex</small>
+  <button type="button" id="closeCloud" aria-label="Закрыть инструкцию">✕</button>
+ </div>
+ <h2 id="cloudTitle">В облачный Codex</h2>
+ <p id="cloudExcerpt"></p>
+ <p id="cloudScope">Код даёт доступ только к этой заявке и отправке ответа. Вставляйте его только в свой чат Codex.</p>
+ <p id="cloudExpiry"></p>
+ <ol class="cloud-steps">
+  <li>Скопируйте задание вместе с временным кодом.</li>
+  <li>Откройте Codex и выберите репозиторий <strong>sergeystarodubtcev/yazykovy</strong>.</li>
+  <li>Вставьте задание в новый чат и запустите его вручную. Ответ появится в колокольчике.</li>
+ </ol>
+ <div class="cloud-tools">
+  <button type="button" id="copyCloud" class="primary">Скопировать задание</button>
+  <a href="https://chatgpt.com/codex" class="outline" target="_blank" rel="noopener noreferrer" id="openCloud">Открыть Codex ↗</a>
+ </div>
+ <p id="cloudNotice" role="status"></p>
+ <details id="cloudManual">
+  <summary>Скопировать вручную</summary>
+  <textarea id="cloudText" aria-label="Задание для облачного Codex" autocomplete="off" autocorrect="off" spellcheck="false" readonly rows="5"></textarea>
+ </details>
+ <details class="cloud-config">
+  <summary>Если Codex не видит заявку</summary>
+  <p class="tiny">Проверьте, что в облаке выбрана актуальная ветка main. Для получения заявки и отправки отчёта нужен доступ по HTTPS с методом POST к <strong>yazykovy-archive.afloatgeranium256.chatgpt.site</strong>. Для проверки опубликованного сайта нужен доступ к sergeystarodubtcev.github.io. Документы с компьютера прикрепите в облачном чате отдельно.</p>
+ </details>
+ <p class="tiny cloud-hint">После закрытия окна код исчезнет с экрана. Пока он действует, заявка зарезервирована для облака. Если передумаете, отзовите доступ.</p>
+ <div class="cloud-footer">
+  <button type="button" id="revokeCloud">Отозвать доступ</button>
+  <button type="button" id="finishCloud">К заявкам</button>
  </div>
 </dialog>
 

@@ -104,7 +104,6 @@ svg{display:block;overflow:visible}
 .story{margin-top:28px;position:relative}
 .story h3{font:italic 25px/1.15 var(--serif);margin:6px 0 12px}
 .story p{font:17px/1.53 var(--serif);color:#364637}
-.story .source{font:12px/1.5 var(--sans);color:var(--muted);margin:12px 0 0;display:block}
 .story .label{font:600 11px/1.5 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--russet)}
 .land{color:#73664a;width:100%;height:auto;margin:0 auto 8px;max-width:410px}
 .land.headland{margin:0 0 15px;max-height:125px}
@@ -758,12 +757,12 @@ function render(back=false){
  else if(tab==='starodubtsev')showStar();
  else if(tab==='kirey')showKirey(id);
  else if(tab==='all')atlas.render({person:id,family});
- else registers.renderStories(family);
+ else registers.renderStories(family,id);
  view.afterRender();
  Q('[data-tab="tree"]').dataset.go='p-'+selected;
  const activeBook=tab==='index'||tab==='stories'?family:'yazykovy';
  for(const section of ['index','stories'])Q('[data-tab="'+section+'"]').dataset.go=registers.route(section,activeBook);
- document.title=(tab==='tree'?rawName(selected):tab==='families'?view.family(id)?.title||'Фамилии':tab==='starodubtsev'?'Стародубцевы':tab==='kirey'?'Потомки Кирея':tab==='all'?'Общая схема':registers.title(tab,family))+' · Языковы';
+ document.title=(tab==='tree'?rawName(selected):tab==='families'?view.family(id)?.title||'Фамилии':tab==='starodubtsev'?'Стародубцевы':tab==='kirey'?'Потомки Кирея':tab==='all'?'Общая схема':registers.title(tab,family,id))+' · Языковы';
  main.focus({preventScroll:true});
  if(back&&history.state?.scroll!==undefined)window.scrollTo(0,history.state.scroll);
  else if(tab==='index'&&id)Q('#gen-'+id)?.scrollIntoView({block:'start'});
@@ -778,7 +777,15 @@ function go(s){
  render();
 }
 history.scrollRestoration='manual';
-document.addEventListener('click',e=>{let b=e.target.closest('[data-go]');if(b)go(b.dataset.go)});
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-go]');
+ if(!b||e.defaultPrevented)return;
+ if(b.matches('a')){
+  if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+  e.preventDefault();
+ }
+ go(b.dataset.go);
+});
 window.addEventListener('popstate',()=>{
  if(dialog.open)dialog.close();
  if(Q('#photoViewer').open)Q('#photoViewer').close();

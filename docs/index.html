@@ -304,6 +304,7 @@ details{break-inside:auto}.house,.branch,.story,.record,.entry{break-inside:avoi
 </style>
 <link rel="stylesheet" href="./rich.css">
 <link rel="stylesheet" href="./view.css">
+<link rel="stylesheet" href="./atlas.css">
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
 <defs>
@@ -382,6 +383,7 @@ details{break-inside:auto}.house,.branch,.story,.record,.entry{break-inside:avoi
 <nav class="topnav" aria-label="Разделы">
 <button data-tab="tree" data-go="p-726">Древо</button>
 <button data-tab="all" data-go="all">Общая схема</button>
+<button data-tab="kirey" data-go="kirey">Потомки Кирея</button>
 <button data-tab="families" data-go="families">Фамилии</button>
 <button data-tab="starodubtsev" data-go="starodubtsev">Стародубцевы</button>
 <button data-tab="index" data-go="index">Поколения</button>
@@ -422,6 +424,7 @@ details{break-inside:auto}.house,.branch,.story,.record,.entry{break-inside:avoi
 </dialog>
 <script type="module">
 import {createView} from './view.mjs';
+import {createAtlas} from './atlas.mjs';
 import {materialize} from './family.mjs';
 
 const Q = selector => document.querySelector(selector);
@@ -577,7 +580,7 @@ function showTree(i){
  if(k.length)drawLinks();
 }
 function drawLinks(){
- const lines=Q('.links');if(!lines)return;
+ const lines=Q('.tree .chart > .links');if(!lines)return;
  const box=Q('.chart').getBoundingClientRect(),top=Q('.crown').getBoundingClientRect(),branches=Q('.branches'),all=[...branches.children];
  const x=top.x+top.width/2-box.x,y=top.bottom-box.top,targets=all.map(el=>{let r=el.getBoundingClientRect();return [r.left+r.width/2-box.left,r.top-box.top]});
  let d='';
@@ -613,7 +616,6 @@ function jumpAll(i){return '<button class="startLink" data-go="all-'+i+'">'+ic('
 function familyLinks(i){
  const list=[];
  if(starIDs.has(i))list.push(jumpStar());
- if(P[i].a)list.push(jumpAll(i));
  if(i===659||i===664)list.push(relGroup(i===659?'Приёмный отец по базе':'Приёмный сын по базе',[i===659?664:659])+'<p class="kin-note">Связь восстановлена по типу семейного события. Подтверждающего документа в материалах нет.</p>');
  if(i===178||i===202)list.push(relGroup('Дополнительная семейная связь',[i===178?202:178])+'<p class="kin-note">Эта связь указана отдельным событием и не входит в подсчёт потомков по рождению.</p>');
  if(P[i].k.length&&P[i].p.length){const siblings=[...new Set(P[i].p.flatMap(p=>P[p].k))].filter(p=>p!==i);if(siblings.length)list.push(relGroup(i===659?'Сестра и братья по матери':'Братья и сёстры',siblings))}
@@ -683,7 +685,7 @@ function updateKin(){
    direct.style.setProperty('--last',rect.right-centers[1].x-centers[1].width/2+'px');
  }
  const group=Q('.kin-families');if(group){const core=Q('.kin-core'),pair=Q('.kin-core .kin-joined');group.style.setProperty('--coreH',core.offsetHeight+'px');group.style.setProperty('--tail',Math.max(0,core.getBoundingClientRect().bottom-pair.getBoundingClientRect().bottom)+'px')}}
-function showAll(person){
+function showKirey(person){
  function position(i){
   const nodes=[[i,0,0]],lo=[0],hi=[0],offsets=[];
   for(const j of displayChildren.get(i)){
@@ -713,7 +715,7 @@ function showAll(person){
   for(const j of displayChildren.get(i)){const [u,v]=pos[j];paths+='M'+x+' '+(y+54)+' C'+x+' '+(y+94)+' '+u+' '+(v-94)+' '+u+' '+(v-54)}
  }
  let options=grouping.map((a,j)=>a.length?'<optgroup label="'+roman(j)+' поколение">'+a.map(i=>'<option value="'+i+'">'+full(i)+(P[i].r?' · № '+esc(P[i].u):'')+'</option>').join('')+'</optgroup>':'').join('');
- main.innerHTML='<section class="kins"><div class="flow"><div><div class="kicker">'+totalLabel+' · '+generationLabel+'</div><h1>От Кирея Языкова</h1></div><div class="controls"><select id="choose" aria-label="Найти на схеме">'+options+'</select><button id="minus" class="g" aria-label="Уменьшить">−</button><output id="scale"></output><button id="plus" class="g" aria-label="Увеличить">+</button><button id="overview">Вся схема</button><button id="readable">Читать</button></div></div>'+
+ main.innerHTML='<section class="kins"><div class="flow"><div><div class="kicker">'+totalLabel+' · '+generationLabel+'</div><h1>Потомки Кирея Языкова</h1></div><div class="controls"><select id="choose" aria-label="Найти на схеме">'+options+'</select><button id="minus" class="g" aria-label="Уменьшить">−</button><output id="scale"></output><button id="plus" class="g" aria-label="Увеличить">+</button><button id="overview">Вся схема</button><button id="readable">Читать</button></div></div>'+
  '<div class="mapBox"><div class="window" tabindex="0" aria-label="Древо потомков Кирея"><div id="world"><div id="layers" style="width:'+width+'px;height:'+height+'px"><svg class="graphLinks" aria-hidden="true"><path d="'+paths+'"/></svg>'+html+'</div></div></div>'+
  '<button id="mini" aria-label="Переместиться к участку схемы"><svg viewBox="0 0 '+width+' '+height+'" preserveAspectRatio="none" aria-hidden="true"><path fill="none" stroke="#887856" stroke-width="8" d="'+paths+'"/><g fill="#567263">'+dots+'</g></svg><i id="lens"></i></button></div>'+
  '<div class="flow"><span class="note">Перетащите схему или укажите место на миниатюре. Нажмите на имя, чтобы открыть семью.</span>'+jumpStar()+'</div></section>';
@@ -755,24 +757,37 @@ function showAll(person){
 
 function readLocation(){
  // Existing bookmarks predate the stable archive ID for Alexander Choporov.
- const legacy=location.hash.match(/^#(p|all)-1384$/);
+ const legacy=location.hash.match(/^#(p|all|kirey)-1384$/);
  if(legacy&&!P[1384]&&P[1000000001])history.replaceState(history.state,'','#'+legacy[1]+'-1000000001');
  const s=location.hash.slice(1),m=s.match(/^p-(\d+)$/),g=s.match(/^index(?:-(\d+))?$/);
  if(s==='families')return ['families',null];
  if(s.startsWith('family-'))return ['families',s.slice(7)];
  if(m&&P[+m[1]])return ['tree',+m[1]];
  if(g)return ['index',Math.min(generationCount,+g[1]||0)];
- if(s==='starodubtsev')return ['starodubtsev',659]; const all=s.match(/^all(?:-(\d+))?$/); if(all)return ['all',P[+all[1]]?.a?+all[1]:root]; if(s==='stories')return ['stories',0];
+ if(s==='starodubtsev')return ['starodubtsev',659];
+ const kirey=s.match(/^kirey(?:-(\d+))?$/);
+ if(kirey)return ['kirey',descendants.has(+kirey[1])?+kirey[1]:root];
+ const all=s.match(/^all(?:-(\d+))?$/);
+ if(all)return ['all',P[+all[1]]?+all[1]:0,''];
+ if(s.startsWith('all-family-'))return ['all',0,view.family(s.slice(11))?.id||''];
+ if(s==='stories')return ['stories',0];
  return ['tree',root];
 }
 let selected=root;
 function render(back=false){
- const [tab,id]=readLocation();
+ atlas.leave();
+ const [tab,id,family]=readLocation();
  document.querySelectorAll('[data-tab]').forEach(b=>{if(b.dataset.tab===tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
- if(tab==='tree'){selected=id;showTree(id)}else if(tab==='families'){if(id)view.renderFamily(id);else view.renderDirectory()}else if(tab==='index')showIndex(id);else if(tab==='starodubtsev')showStar();else if(tab==='all')showAll(id);else renderStories();
+ if(tab==='tree'){selected=id;showTree(id)}
+ else if(tab==='families'){if(id)view.renderFamily(id);else view.renderDirectory()}
+ else if(tab==='index')showIndex(id);
+ else if(tab==='starodubtsev')showStar();
+ else if(tab==='kirey')showKirey(id);
+ else if(tab==='all')atlas.render({person:id,family});
+ else renderStories();
  view.afterRender();
  Q('[data-tab="tree"]').dataset.go='p-'+selected;
- document.title=(tab==='tree'?rawName(selected):tab==='families'?view.family(id)?.title||'Фамилии':tab==='index'?'Все поколения':tab==='starodubtsev'?'Стародубцевы':tab==='all'?'Общая схема':'Истории')+' · Языковы';
+ document.title=(tab==='tree'?rawName(selected):tab==='families'?view.family(id)?.title||'Фамилии':tab==='index'?'Все поколения':tab==='starodubtsev'?'Стародубцевы':tab==='kirey'?'Потомки Кирея':tab==='all'?'Общая схема':'Истории')+' · Языковы';
  main.focus({preventScroll:true});
  if(back&&history.state?.scroll!==undefined)window.scrollTo(0,history.state.scroll);
  else if(tab==='index'&&id)Q('#gen-'+id)?.scrollIntoView({block:'start'});
@@ -798,6 +813,7 @@ window.addEventListener('resize',drawLinks);
 window.addEventListener('beforeprint',drawLinks);
 function norm(s){return s.toLocaleLowerCase('ru').replaceAll('ё','е').replace(/[.,()]/g,' ').replace(/\s+/g,' ').trim()}
 const view=createView({archive,people,P,main,rawName,full,norm,esc,count,plural,button,ic,art,era,gen,tag,go});
+const atlas=createAtlas({archive,people,P,main,rawName,full,norm,esc,count,plural,button,ic,art,era,gen,tag,go});
 render();
 }
 </script>

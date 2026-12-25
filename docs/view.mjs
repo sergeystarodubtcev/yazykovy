@@ -136,7 +136,10 @@ export function createView({archive,people,P,main,rawName,full,norm,esc,count,pl
     '<div class="identity-top">'+thumb+'<div><h2>'+full(p.i)+'</h2>'+(maiden?'<p class="sub">'+maiden+'</p>':'')+
     (p.r?'<p class="note">Совпадение ФИО, '+tag(p)+'</p>':'')+picCount+'</div></div>'+
     (data?'<dl class="facts">'+data+'</dl>':'')+(family?'<div class="surname-links">'+family+'</div>':'')+(summary||overview(p))+shortcuts+
-    '<a href="./admin.html#'+p.i+'" class="edit">Редактировать карточку</a></div>';
+    '<nav class="person-maps" aria-label="Положение в родословной">'+
+      '<button data-go="all-'+p.i+'">Общая схема '+ic('arrow')+'</button>'+
+      (p.a?'<button data-go="kirey-'+p.i+'">Потомки Кирея '+ic('arrow')+'</button>':'')+
+    '</nav><a href="./admin.html#'+p.i+'" class="edit">Редактировать карточку</a></div>';
  }
  function chronicle(p){
   const parts=detailsFor(p);
@@ -212,7 +215,8 @@ export function createView({archive,people,P,main,rawName,full,norm,esc,count,pl
   main.innerHTML='<section class="page family-page"><button class="crumb" data-go="families">'+ic('backIcon')+'Все фамилии</button>'+
    '<header class="family-hero"><div><div class="kicker">Семейная ветвь · '+count(members.length)+'</div><h1>'+esc(f.title)+'</h1>'+
    (nameSet.size?'<p class="other-names">'+esc([...nameSet].join(', '))+'</p>':'')+
-   '<div class="family-tools">'+(roots.length?'<button data-jump="branchHeads">Начала ветвей '+ic('arrow')+'</button>':'')+
+   '<div class="family-tools"><button data-go="all-family-'+esc(key(f))+'">Показать на общей схеме '+ic('arrow')+'</button>'+
+   (roots.length?'<button data-jump="branchHeads">Начала ветвей '+ic('arrow')+'</button>':'')+
    '<button data-jump="familyMembers">Все имена '+ic('arrow')+'</button></div><a class="edit" href="./admin.html#family-'+esc(key(f))+'">Редактировать раздел</a></div>'+artwork+'</header>'+
    (lead?'<div class="family-history">'+lead+'</div>':'')+
    (roots.length?'<section class="branch-heads" id="branchHeads"><h2>Начала ветвей</h2><div class="members">'+roots.slice(0,6).map(member).join('')+'</div>'+
